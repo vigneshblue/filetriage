@@ -53,6 +53,7 @@ function selectUp(){if(editing){if(busy())return;closeEditor(true)}sel=UP;render
  c.replaceChildren(el("div",{className:"empty",textContent:"Parent folder: "+pretty(parentOf(cwd))+" — press Enter to go up."}))}
 function clearSel(){sel=null;$("btnEdit").hidden=true;$("content").className="";$("title").textContent="Select a file";$("title").className="empty";$("btnRename").disabled=$("btnDelete").disabled=true;
  $("content").replaceChildren(el("div",{className:"empty",textContent:"Select a file on the left to see its contents."}))}
+const reportDirty=d=>{try{window.pywebview&&window.pywebview.api&&window.pywebview.api.set_dirty(d)}catch(_){}};  // app window asks before closing
 let editing=null; // {path,mtime,dirty}
 const busy=()=>{if(editing&&editing.dirty){toast("Unsaved changes — Save or Discard first");return true}return false};
 window.addEventListener("beforeunload",e=>{if(editing&&editing.dirty){e.preventDefault();e.returnValue=""}});
@@ -76,7 +77,7 @@ async function showPdf(c,url,path){
   // draw pages as they scroll into view
   const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){io.unobserve(e.target);draw(+e.target.dataset.n,e.target)}}),{root:c,rootMargin:"600px"});
   for(let n=1;n<=doc.numPages;n++){const cv=el("canvas",{className:"pdfpage"});cv.dataset.n=n;
-   cv.style.width=width+"px";cv.style.height=Math.round(vp1.height*scale)+"px";pages.append(cv);io.observe(cv)}
+   cv.style.width=width+"px";cv.style.height=Math.round(vp1.height*scale)+"px";pages.append(cv);n===1?draw(1,cv):io.observe(cv)}
  }catch(e){if(sel===path)c.replaceChildren(el("div",{className:"empty",textContent:"Couldn't open this PDF"+(e&&e.name==="PasswordException"?" (it's password-protected).":".")}))}}
 async function select(i){if(editing){if(busy())return;closeEditor(true)}closePdf();sel=i.path;overFrame=false;$("btnEdit").hidden=true;render();const t=$("title");t.className="";t.replaceChildren(el("span",{className:"fname",textContent:i.name,title:i.path}),el("span",{className:"chip date",title:"Last modified",textContent:"🕒 "+fmtDate(i.mtime)}),el("span",{className:"chip",textContent:i.dir?"folder":fmt(i.size)}));
  $("btnRename").disabled=$("btnDelete").disabled=false;const c=$("content");
@@ -106,7 +107,7 @@ function openEditor(i,r){
  const ta=el("textarea",{id:"editor",value:r.text,spellcheck:false});
  const status=el("span",{className:"dirty",textContent:""});
  const bSave=el("button",{className:"primary",textContent:"Save",title:"Ctrl+S"}),bClose=el("button",{textContent:"Close",title:"Esc"});
- const mark=d=>{editing.dirty=d;status.textContent=d?"● Unsaved changes":"Saved";bClose.textContent=d?"Discard":"Close";bClose.dataset.confirm=""};
+ const mark=d=>{editing.dirty=d;reportDirty(d);status.textContent=d?"● Unsaved changes":"Saved";bClose.textContent=d?"Discard":"Close";bClose.dataset.confirm=""};
  ta.oninput=()=>{if(!editing.dirty)mark(true)};
  const save=async()=>{const res=await post("/api/save",{p:editing.path,text:ta.value,mtime:editing.mtime});
   if(res.error)return toast(res.error);editing.mtime=res.mtime;r.text=ta.value;mark(false);toast("Saved");
@@ -118,7 +119,7 @@ function openEditor(i,r){
   else if(e.key==="Escape"){e.preventDefault();bClose.click()}};
  c.replaceChildren(el("div",{className:"tabs"},[bSave,bClose,el("span",{className:"dirty",style:"margin-left:8px"},["Ctrl+S to save · Esc to close"]),status]),ta);
  ta.focus();ta.setSelectionRange(0,0);ta.scrollTop=0}
-function closeEditor(silent){const path=editing&&editing.path;editing=null;$("btnRename").disabled=$("btnDelete").disabled=false;if(!silent)focusList();
+function closeEditor(silent){const path=editing&&editing.path;editing=null;reportDirty(false);$("btnRename").disabled=$("btnDelete").disabled=false;if(!silent)focusList();
  if(silent)return;refresh().then(()=>{const it=findRow(path);it?select(it.i):clearSel()})}
 // keep expanded folders / selection pointing at the right place after a rename
 function remap(oldP,newP){const fix=p=>p===oldP?newP:isInside(p,oldP)?newP+p.slice(oldP.length):p;

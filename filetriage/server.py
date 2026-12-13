@@ -10,7 +10,7 @@ from urllib.parse import urlparse, parse_qs
 from filetriage import trash as trashbin
 
 HOME = os.path.expanduser("~")
-START = HOME  # folder shown first; set by main()
+START = HOME  # folder shown first; set by start()
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
 UI_TYPES = {".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
 TOKEN = secrets.token_urlsafe(24)
@@ -361,21 +361,24 @@ class H(BaseHTTPRequestHandler):
         self.send(404, {"error": "not found"})
 
 
-def main(argv=None):
+def start(folder=None):
+    """Start the server on 127.0.0.1 in a background thread. Returns (server, url)."""
     global START
-    argv = sys.argv[1:] if argv is None else argv
     default = os.path.join(HOME, "Desktop")
-    START = os.path.realpath(os.path.expanduser(argv[0] if argv else (default if os.path.isdir(default) else HOME)))
+    START = os.path.realpath(os.path.expanduser(folder or (default if os.path.isdir(default) else HOME)))
     srv = ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("PORT", 0))), H)
-    url = f"http://127.0.0.1:{srv.server_address[1]}/?t={TOKEN}"
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}/?t={TOKEN}"
+
+
+def run_in_browser(folder=None, open_browser=True):
+    """Browser mode: print the link (and open the default browser) and serve until Ctrl+C."""
+    srv, url = start(folder)
     print(f"FileTriage: browsing {START}\nOpen: {url}\nCtrl+C to stop.", flush=True)
-    if not os.environ.get("NO_BROWSER"):
+    if open_browser:
         webbrowser.open(url)
     try:
-        srv.serve_forever()
+        threading.Event().wait()
     except KeyboardInterrupt:
-        pass
-
-
-if __name__ == "__main__":
-    main()
+        srv.shutdown()

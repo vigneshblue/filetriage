@@ -3,6 +3,18 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-14 00:00:50 (+08:11:52) — Native app window
+
+Request: Open as its own app window, not a browser tab (stage 4 of 5).
+
+- `python3 -m filetriage [FOLDER]` now opens FileTriage in its own window (pywebview, BSD-3), using the
+  system's web engine: Edge WebView2 on Windows, WebKit on macOS, WebKitGTK on Linux
+- `--browser` opens it in the web browser as before; also used automatically if pywebview isn't installed
+- Closing the window with unsaved edits asks first
+- PDF viewer draws the first page immediately (later pages as you scroll)
+- New tests/window_test.py drives the real (hidden) app window: list, text, PDF, image, keyboard focus
+- requirements.txt (pywebview); .venv/, build/, dist/ ignored by git
+
 ## 2026-12-13 23:54:04 (+08:05:06) — Built-in PDF viewer (pdf.js)
 
 Request: Prepare FileTriage for distribution (stage 3 of 5: built-in PDF viewer).

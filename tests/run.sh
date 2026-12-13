@@ -4,6 +4,7 @@
 #   tests/run.sh          # server (API) tests + browser (UI) tests
 #   tests/run.sh api      # server tests only (~5 s)
 #   tests/run.sh ui       # browser tests only (~60 s)
+#   tests/run.sh window   # the real app window (needs pywebview; ~5 s)
 #
 # Everything happens on throwaway files in a temporary folder, with its own
 # deleted-items log, free ports and a private headless Chrome profile. A few
@@ -60,6 +61,19 @@ if [ "$WHAT" = all ] || [ "$WHAT" = ui ]; then
   done
   URL=$(grep -o 'http://[^ ]*' "$WORK/server.log" | head -1)
   node "$HERE/ui_test.mjs" "$URL" "$DEVTOOLS" "$FX" || status=1
+fi
+
+if [ "$WHAT" = all ] || [ "$WHAT" = window ]; then
+  echo "== App window test"
+  PY=${FILETRIAGE_PYTHON:-}
+  [ -z "$PY" ] && [ -x "$ROOT/.venv/bin/python" ] && PY="$ROOT/.venv/bin/python"
+  [ -z "$PY" ] && PY=python3
+  if "$PY" -c 'import webview' 2>/dev/null; then
+    "$HERE/make_fixture.sh" "$FX"; rm -rf "$STATE"
+    "$PY" "$HERE/window_test.py" "$PY" "$ROOT" "$FX" "$STATE" || status=1
+  else
+    echo "  SKIPPED: pywebview not installed for $PY (see README)"
+  fi
 fi
 
 [ $status -eq 0 ] && echo "ALL PASSED" || echo "SOME CHECKS FAILED"

@@ -1,0 +1,2 @@
+# App window (optional: without it FileTriage opens in your web browser)
+pywebview>=5
