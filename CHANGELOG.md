@@ -3,6 +3,13 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-13 21:50:50 (+06:01:52) — Fix arrow keys and Esc in the rename box
+
+Request: In the rename box, left/right arrows moved focus to the content instead of moving the cursor.
+
+- Arrow keys now move the cursor inside the rename box
+- Esc in the rename box cancels the rename (it used to save it by accident)
+
 ## 2026-12-13 21:33:32 (+05:44:34) — Expandable folder tree in the file list
 
 Request: Expand folders in place with a down arrow and collapse them again; keep double-click to open a folder as a new view.

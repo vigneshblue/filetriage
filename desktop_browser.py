@@ -406,7 +406,7 @@ document.addEventListener("keydown",e=>{
 window.addEventListener("message",e=>{if(e.data==="fb-esc"&&[...document.querySelectorAll("#content iframe")].some(f=>f.contentWindow===e.source))focusList()});
 // capture phase so it runs before video/audio controls swallow the key
 document.addEventListener("keydown",e=>{if(!inPreview())return;const tag=e.target.tagName;
- if(tag==="TEXTAREA")return;  // the editor handles its own Esc (close) and arrows (cursor)
+ if(tag==="TEXTAREA"||tag==="INPUT")return;  // editor and rename box handle their own Esc and arrows
  if(e.key==="Escape"||(e.key==="ArrowLeft"&&!["VIDEO","AUDIO"].includes(tag))){e.preventDefault();e.stopPropagation();focusList()}},true);
 document.addEventListener("keydown",e=>{if(["INPUT","VIDEO","AUDIO","TEXTAREA"].includes(e.target.tagName))return;
  if(inPreview()){  // arrows scroll the preview; nothing else
