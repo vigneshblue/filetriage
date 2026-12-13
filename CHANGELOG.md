@@ -3,6 +3,15 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-13 22:10:18 (+06:21:20) — Select '..' with arrows; PDFs no longer steal the arrow keys
+
+Request: (1) Let arrow keys reach the ".." row and Enter go up a folder. (2) Selecting a PDF while
+arrowing through files made the arrows control the PDF instead of the list.
+
+- ↑ from the first item selects the ".." row; Enter on it goes up and lands on the folder you came from
+- PDF (and HTML) previews can no longer steal keyboard focus when they load; the arrows stay on the list
+- You can still use the preview on purpose: click inside it, or press Tab / → / Enter
+
 ## 2026-12-13 21:59:59 (+06:11:01) — Remove the Trash view, keep Undo
 
 Request: Undo button and Ctrl+Z are enough; remove the Trash button and Trash view.

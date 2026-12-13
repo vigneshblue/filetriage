@@ -356,7 +356,8 @@ function rows(){const f=$("filter").value.toLowerCase(),h=$("hidden").checked,ou
  walk(items,0);return out}
 const findRow=p=>rows().find(r=>r.i.path===p);
 function render(){const ul=$("list");ul.replaceChildren();
- if(cwd!=="/")ul.append(el("li",{title:"Parent folder",onclick:()=>goUp()},[el("span",{className:"tw"}),el("span",{textContent:"⬆"}),el("span",{className:"n",textContent:".."})]));
+ if(cwd!=="/"){const up=el("li",{className:sel===UP?"sel":"",title:"Parent folder: "+pretty(parentOf(cwd)),onclick:()=>goUp()},[el("span",{className:"tw"}),el("span",{textContent:"⬆"}),el("span",{className:"n",textContent:".."})]);
+  if(sel===UP)requestAnimationFrame(()=>up.scrollIntoView({block:"nearest"}));ul.append(up)}
  rows().forEach(({i,depth})=>{const isOpen=open.has(i.path);
   const tw=el("span",{className:"tw"+(i.dir?" on":""),textContent:i.dir?(isOpen?"▾":"▸"):"",title:i.dir?(isOpen?"Collapse":"Expand"):""});
   if(i.dir)tw.onclick=e=>{e.stopPropagation();toggle(i);focusList()};
@@ -364,12 +365,17 @@ function render(){const ul=$("list");ul.replaceChildren();
   const li=el("li",{className:sel===i.path?"sel":"",style:"padding-left:"+(6+depth*18)+"px",title:i.path},[tw,el("span",{textContent:i.dir?(isOpen?"📂":"📁"):"📄"}),el("span",{className:"n",textContent:i.name}),el("span",{className:"d",textContent:shortDate(i.mtime),title:fmtDate(i.mtime)}),el("span",{className:"s",textContent:i.dir?"":fmt(i.size),style:"min-width:56px;text-align:right"})]);
   li.onclick=()=>{select(i);focusList()};if(sel===i.path)requestAnimationFrame(()=>li.scrollIntoView({block:"nearest"}));
   li.ondblclick=()=>i.dir&&load(i.path).then(focusList);ul.append(li)})}
+const UP="..";  // pseudo-selection for the ".." (parent folder) row
+function selectUp(){if(editing){if(busy())return;closeEditor(true)}sel=UP;render();
+ const t=$("title");t.className="";t.replaceChildren(el("span",{className:"fname",textContent:".."}),el("span",{className:"chip",textContent:"parent folder"}));
+ $("btnEdit").hidden=true;$("btnRename").disabled=$("btnDelete").disabled=true;const c=$("content");c.className="";c.scrollTop=0;
+ c.replaceChildren(el("div",{className:"empty",textContent:"Parent folder: "+pretty(parentOf(cwd))+" — press Enter to go up."}))}
 function clearSel(){sel=null;$("btnEdit").hidden=true;$("content").className="";$("title").textContent="Select a file";$("title").className="empty";$("btnRename").disabled=$("btnDelete").disabled=true;
  $("content").replaceChildren(el("div",{className:"empty",textContent:"Select a file on the left to see its contents."}))}
 let editing=null; // {path,mtime,dirty}
 const busy=()=>{if(editing&&editing.dirty){toast("Unsaved changes — Save or Discard first");return true}return false};
 window.addEventListener("beforeunload",e=>{if(editing&&editing.dirty){e.preventDefault();e.returnValue=""}});
-async function select(i){if(editing){if(busy())return;closeEditor(true)}sel=i.path;$("btnEdit").hidden=true;render();const t=$("title");t.className="";t.replaceChildren(el("span",{className:"fname",textContent:i.name,title:i.path}),el("span",{className:"chip date",title:"Last modified",textContent:"🕒 "+fmtDate(i.mtime)}),el("span",{className:"chip",textContent:i.dir?"folder":fmt(i.size)}));
+async function select(i){if(editing){if(busy())return;closeEditor(true)}sel=i.path;overFrame=false;$("btnEdit").hidden=true;render();const t=$("title");t.className="";t.replaceChildren(el("span",{className:"fname",textContent:i.name,title:i.path}),el("span",{className:"chip date",title:"Last modified",textContent:"🕒 "+fmtDate(i.mtime)}),el("span",{className:"chip",textContent:i.dir?"folder":fmt(i.size)}));
  $("btnRename").disabled=$("btnDelete").disabled=false;const c=$("content");
  c.className="";c.scrollTop=0;if(i.dir){c.replaceChildren(el("div",{className:"empty",textContent:"Folder — click ▸ (or press →) to expand it here, double-click (or Enter) to open it."}));return}
  const r=await api("/api/preview",{p:i.path});if(sel!==i.path)return;
@@ -378,13 +384,13 @@ async function select(i){if(editing){if(busy())return;closeEditor(true)}sel=i.pa
  if(r.error)c.replaceChildren(el("div",{className:"empty",textContent:r.error}));
  else if(r.kind==="html"){c.className="full";
   // srcdoc + sandbox: page runs in an isolated origin with no access to this app or its token
-  const view=()=>{const f=el("iframe",{sandbox:"allow-scripts allow-popups allow-forms",srcdoc:'<script>addEventListener("keydown",e=>{if(e.key==="Escape"||(e.key==="Tab"&&!e.ctrlKey&&!e.altKey&&!e.metaKey)){e.preventDefault();parent.postMessage("fb-esc","*")}},true)<\/script>'+r.text});return f};
+  const view=()=>{const f=el("iframe",{sandbox:"allow-scripts allow-popups allow-forms",srcdoc:'<script>addEventListener("keydown",e=>{if(e.key==="Escape"||(e.key==="Tab"&&!e.ctrlKey&&!e.altKey&&!e.metaKey)){e.preventDefault();parent.postMessage("fb-esc","*")}},true)<\/script>'+r.text});return guardFrame(f)};
   const pane=el("div",{className:"pane flush"});const bP=el("button",{textContent:"Preview"}),bS=el("button",{textContent:"Source"});
   const show=v=>{bP.className=v?"on":"";bS.className=v?"":"on";pane.className="pane"+(v?" flush":"");pane.replaceChildren(v?view():pre())};
   bP.onclick=()=>show(true);bS.onclick=()=>show(false);c.replaceChildren(el("div",{className:"tabs"},[bP,bS]),pane);show(true)}
  else if(r.kind==="text")c.replaceChildren(pre());
  else if(r.kind==="image")c.replaceChildren(el("img",{src:raw}));
- else if(r.kind==="pdf"){c.className="full";c.replaceChildren(el("iframe",{src:raw}))}
+ else if(r.kind==="pdf"){c.className="full";c.replaceChildren(guardFrame(el("iframe",{src:raw})))}
  else if(r.kind==="video"||r.kind==="audio"){
   const m=el(r.kind,{src:raw,controls:true,preload:"metadata"});if(r.kind==="audio")m.style.width="100%";
   m.onerror=()=>c.replaceChildren(el("div",{className:"empty",textContent:"Your browser can't play this "+r.kind+" format ("+r.mime+")."}));
@@ -445,9 +451,15 @@ $("btnHome").onclick=()=>load(HOME);
 $("hidden").onchange=render;
 $("path").onkeydown=e=>{if(e.key==="Enter"){const v=$("path").value.trim();load(v.startsWith("~")?HOME+v.slice(1):v).then(()=>$("path").blur())}
  if(e.key==="Escape"){$("path").value=pretty(cwd);$("path").blur()}};
-function focusList(){$("list").focus({preventScroll:true})}
+function focusList(){wantPreview=false;$("list").focus({preventScroll:true})}
+// Chrome's PDF viewer (and pages with autofocus) grab keyboard focus when they load.
+// Only let a preview frame keep focus if you clicked into it, or moved there with Tab / → / Enter.
+let wantPreview=false,overFrame=false;
+function guardFrame(f){f.addEventListener("mouseenter",()=>overFrame=true);f.addEventListener("mouseleave",()=>overFrame=false);return f}
+const reclaim=()=>{const a=document.activeElement;if(a&&a.tagName==="IFRAME"&&$("content").contains(a)&&!overFrame&&!wantPreview)focusList()};
+window.addEventListener("blur",()=>{setTimeout(reclaim,0);setTimeout(reclaim,300)});
 const inPreview=()=>$("right").contains(document.activeElement)&&document.activeElement!==document.body;
-function focusPreview(){const c=$("content");
+function focusPreview(){wantPreview=true;const c=$("content");
  const t=c.querySelector("textarea,video,audio,iframe");
  if(t){t.focus();if(t.tagName==="IFRAME"){try{t.contentWindow.focus()}catch(_){}}}else c.focus({preventScroll:true})}
 document.addEventListener("keydown",e=>{
@@ -468,8 +480,13 @@ document.addEventListener("keydown",e=>{if(["INPUT","VIDEO","AUDIO","TEXTAREA"].
   return}
  if(e.target.tagName==="BUTTON"&&(e.key==="Enter"||e.key===" "))return;
  const v=rows(),k=v.findIndex(r=>r.i.path===sel),cur=k>=0?v[k]:null;
+ if(sel===UP){  // on the ".." row
+  if(e.key==="ArrowDown"){e.preventDefault();if(v[0])select(v[0].i)}
+  if(e.key==="ArrowUp")e.preventDefault();
+  if(e.key==="Enter"){e.preventDefault();goUp()}}
+ else{
  if(e.key==="ArrowDown"){e.preventDefault();const n=k<0?v[0]:v[k+1];if(n)select(n.i)}
- if(e.key==="ArrowUp"){e.preventDefault();const n=k<0?v[v.length-1]:v[k-1];if(n)select(n.i)}
+ if(e.key==="ArrowUp"){e.preventDefault();if(k===0&&cwd!=="/")selectUp();else{const n=k<0?v[v.length-1]:v[k-1];if(n)select(n.i)}}}
  if(e.key==="Backspace"){e.preventDefault();goUp()}
  if(!cur)return;
  if(e.key==="ArrowRight"){e.preventDefault();
