@@ -18,6 +18,7 @@ Free and open source (MIT). Runs entirely on your computer. Nothing is uploaded 
 - **Rename** in place, and **edit** text files (Ctrl+S). Saving is safe: it won't overwrite changes made by another program, and it keeps line endings and permissions
 - **Safe delete:** to the system Trash / Recycle Bin, never permanently. Undo for 10 seconds, then restore from the 🗑 list
 - **Filter** by name and **show/hide hidden files**
+- **Dark theme** by default, with a ☀️ / 🌙 switch to light (remembered)
 - Works on **Linux, Windows and macOS**, in its own app window
 
 ## Keyboard
@@ -56,7 +57,7 @@ Get the latest version from the **[Releases](../../releases)** page:
 ```
 git clone <this repository> && cd filetriage
 python3 -m pip install -r requirements.txt     # pywebview: the app window
-python3 -m filetriage [FOLDER]                 # or: --browser to use your web browser
+python3 -m filetriage [FOLDER]                 # opens your home folder if no FOLDER; --browser to use your web browser
 ```
 
 On Linux, pywebview uses the system's GTK and WebKit (`sudo apt install python3-gi gir1.2-webkit2-4.1`). If pywebview isn't installed, FileTriage opens in your web browser instead.

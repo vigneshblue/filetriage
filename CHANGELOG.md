@@ -3,6 +3,17 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-14 00:13:21 (+08:24:23) — Dark theme by default with a light option; open in the home folder
+
+Request: Open in the home folder; dark theme by default (as it looked in Chrome) with an option to switch to light.
+
+- Opens in your home folder by default (was the Desktop); a folder can still be given on the command line
+- Dark theme by default in the app window too (it used to follow the system, which is light in the GTK window)
+- ☀️ / 🌙 button next to Home switches theme; the choice is saved in settings.json next to the deleted-items log
+- App window background matches the theme while loading (no white flash)
+- Project folder renamed from desktop-browser to filetriage
+- Tests: 22 path + 60 API + 90 UI + 7 window checks passing
+
 ## 2026-12-14 00:07:48 (+08:18:50) — Packaging, CI builds for 3 systems, MIT license, README
 
 Request: Package and publish the free version on GitHub as open source (stage 5 of 5).

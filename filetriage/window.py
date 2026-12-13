@@ -22,8 +22,10 @@ def run(folder=None):
     srv, url = server.start(folder)
     api = Api()
     selftest = os.environ.get("FILETRIAGE_SELFTEST")
-    window = webview.create_window(TITLE, url, width=1280, height=820, min_size=(760, 480),
-                                   js_api=api, hidden=bool(selftest))
+    dark = server.settings_read()["theme"] == "dark"
+    window = webview.create_window(TITLE, url, width=1280, height=820, min_size=(760, 480), js_api=api,
+                                   background_color="#17171a" if dark else "#f7f7f8",  # no white flash while loading
+                                   hidden=bool(selftest))
 
     def on_closing():
         # don't lose edits. (Uses the state the page reported earlier: asking the page now would deadlock.)

@@ -40,6 +40,13 @@ S("Start");
 check("list has keyboard focus", await focus() === "list");
 check("folders first, hidden files hidden", JSON.stringify((await names()).slice(0, 2)) === '["Alpha","Beta"]' && !(await names()).includes(".hidden.txt"));
 check("nothing selected yet", await selName() === null);
+check("dark theme by default", await ev(`document.documentElement.dataset.theme`) === "dark" && await ev(`getComputedStyle(document.body).backgroundColor`) === "rgb(23, 23, 26)");
+await ev(`$("btnTheme").click()`); await sleep(400);
+check("☀️ switches to light theme", await ev(`document.documentElement.dataset.theme`) === "light" && await ev(`getComputedStyle(document.body).backgroundColor`) === "rgb(247, 247, 248)" && await ev(`$("btnTheme").textContent`) === "🌙");
+await cmd("Page.reload"); await sleep(1500);
+check("light theme remembered after reopening", await ev(`document.documentElement.dataset.theme`) === "light");
+await ev(`$("btnTheme").click()`); await sleep(400);
+check("🌙 switches back to dark", await ev(`document.documentElement.dataset.theme`) === "dark" && await focus() === "list");
 check("Home button present, Parent/Desktop/Trash buttons gone", await ev(`!!$("btnHome")&&!$("btnUp")&&!$("btnDesk")&&!$("btnTrash")`));
 
 S("Arrows & preview");

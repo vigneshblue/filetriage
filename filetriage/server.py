@@ -102,6 +102,28 @@ def _state_dir():
 
 
 LOG_FILE = os.path.join(_state_dir(), "deleted.json")
+SETTINGS_FILE = os.path.join(_state_dir(), "settings.json")
+DEFAULT_SETTINGS = {"theme": "dark"}
+
+
+def settings_read():
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as f:
+            return DEFAULT_SETTINGS | {k: v for k, v in json.load(f).items() if k in DEFAULT_SETTINGS}
+    except (OSError, ValueError, AttributeError):
+        return dict(DEFAULT_SETTINGS)
+
+
+def settings_write(changes):
+    s = settings_read()
+    if changes.get("theme") in ("dark", "light"):
+        s["theme"] = changes["theme"]
+    os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
+    tmp = SETTINGS_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(s, f)
+    os.replace(tmp, SETTINGS_FILE)
+    return s
 OLD_LOG_FILE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"),
                             "desktop-browser", "deleted.json")  # Linux, before the rename to FileTriage
 LOG_LOCK = threading.Lock()
@@ -255,7 +277,8 @@ class H(BaseHTTPRequestHandler):
             with open(os.path.join(UI_DIR, "index.html"), encoding="utf-8") as f:
                 page = f.read()
             for k, v in {"__TOKEN__": TOKEN, "__START__": json.dumps(START), "__HOME__": json.dumps(HOME),
-                         "__SEP__": json.dumps(os.sep), "__WIN__": json.dumps(os.name == "nt")}.items():
+                         "__SEP__": json.dumps(os.sep), "__WIN__": json.dumps(os.name == "nt"),
+                         "__THEME__": settings_read()["theme"]}.items():
                 page = page.replace(k, v)
             return self.send(200, page, "text/html; charset=utf-8")
         if u.path.startswith("/ui/"):  # the app's own scripts and styles (no secrets in them)
@@ -319,6 +342,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(403, {"error": "bad token"})
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            if u.path == "/api/settings":
+                return self.send(200, settings_write(body))
             if u.path == "/api/restore":
                 return self.send(200, {"ok": True, "path": restore(body["id"])})
             p = safe(body["p"])
@@ -364,8 +389,7 @@ class H(BaseHTTPRequestHandler):
 def start(folder=None):
     """Start the server on 127.0.0.1 in a background thread. Returns (server, url)."""
     global START
-    default = os.path.join(HOME, "Desktop")
-    START = os.path.realpath(os.path.expanduser(folder or (default if os.path.isdir(default) else HOME)))
+    START = os.path.realpath(os.path.expanduser(folder or HOME))
     srv = ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("PORT", 0))), H)
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()

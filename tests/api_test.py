@@ -61,6 +61,11 @@ try:
     check("server listens on 127.0.0.1 only", "127.0.0.1" in url)
     code, _, page = get("/", raw=True)
     check("page loads with token", code == 200 and b"__TOKEN__" not in page and b"__HOME__" not in page)
+    check("theme: dark by default", b'data-theme="dark"' in page)
+    check("theme: switching to light is saved", post("/api/settings", {"theme": "light"})[1].get("theme") == "light"
+          and b'data-theme="light"' in get("/", raw=True)[2] and os.path.exists(os.path.join(STATE, "settings.json")))
+    check("theme: invalid values ignored", post("/api/settings", {"theme": "pink"})[1].get("theme") == "light")
+    post("/api/settings", {"theme": "dark"})
 
     # ---------- listing ----------
     code, _, r = get("/api/list", p=FX)
@@ -113,6 +118,7 @@ try:
     check("rename: refuses to overwrite", "exists" in post("/api/rename", {"p": f"{FX}/note.txt", "name": "page.html"})[1].get("error", ""))
     check("rename: refuses names with /", "Invalid" in post("/api/rename", {"p": f"{FX}/note.txt", "name": "a/b"})[1].get("error", ""))
     from filetriage import server as mod
+    s0, _ = mod.start(None); check("opens in the home folder by default", mod.START == os.path.realpath(mod.HOME)); s0.shutdown()
     check("protect: /, /usr, home refused; files inside home allowed",
           all(mod.protected(p) for p in ["/", "/usr", "/home", mod.HOME]) and not mod.protected(mod.HOME + "/Desktop/x"))
 

@@ -181,6 +181,12 @@ $("delpanel").addEventListener("keydown",e=>{const btns=[...$("delpanel").queryS
 function goUp(){const p=parentOf(cwd);if(!p)return;const from=cwd;
  load(p).then(()=>{const it=findRow(from);if(it&&cwd===p)select(it.i);focusList()})}  // land on the folder we came from
 $("btnHome").onclick=()=>load(HOME);
+// ----- theme: dark by default; the choice is saved by the app (settings.json) -----
+function showThemeButton(){const dark=document.documentElement.dataset.theme!=="light",b=$("btnTheme");
+ b.textContent=dark?"☀️":"🌙";b.title=dark?"Switch to light theme":"Switch to dark theme"}
+$("btnTheme").onclick=()=>{const t=document.documentElement.dataset.theme==="light"?"dark":"light";
+ document.documentElement.dataset.theme=t;showThemeButton();post("/api/settings",{theme:t});focusList()};
+showThemeButton();
 $("hidden").onchange=render;
 $("path").onkeydown=e=>{if(e.key==="Enter"){const v=$("path").value.trim();load(expand(v)).then(()=>$("path").blur())}
  if(e.key==="Escape"){$("path").value=pretty(cwd);$("path").blur()}};

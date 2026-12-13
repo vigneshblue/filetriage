@@ -10,7 +10,7 @@ from filetriage import __version__, server
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="filetriage", description="Go through a messy folder: see every file, decide, clear the clutter.")
-    ap.add_argument("folder", nargs="?", help="folder to open (default: Desktop, or your home folder)")
+    ap.add_argument("folder", nargs="?", help="folder to open (default: your home folder)")
     ap.add_argument("--browser", action="store_true", help="open in your web browser instead of an app window")
     ap.add_argument("--version", action="version", version=f"FileTriage {__version__}")
     args = ap.parse_args(argv)
