@@ -42,7 +42,7 @@ status=0
 
 if [ "$WHAT" = all ] || [ "$WHAT" = api ]; then
   echo "== Server (API) tests"
-  "$HERE/make_fixture.sh" "$FX"
+  python3 "$HERE/make_fixture.py" "$FX"
   node "$HERE/paths_test.mjs" || status=1
   python3 "$HERE/api_test.py" "$ROOT" "$FX" "$STATE" "$(free_port)" || status=1
   python3 -I "$HERE/clean_trash.py" "$STATE" "$FX" >/dev/null
@@ -50,7 +50,7 @@ fi
 
 if [ "$WHAT" = all ] || [ "$WHAT" = ui ]; then
   echo "== Browser (UI) tests"
-  "$HERE/make_fixture.sh" "$FX"; rm -rf "$STATE"
+  python3 "$HERE/make_fixture.py" "$FX"; rm -rf "$STATE"
   PORT=$(free_port); DEVTOOLS=$(free_port)
   (cd "$ROOT" && FILETRIAGE_STATE_DIR="$STATE" PORT=$PORT NO_BROWSER=1 exec python3 -m filetriage "$FX") > "$WORK/server.log" 2>&1 & SRV=$!
   "$CHROME" --headless=new --remote-debugging-port="$DEVTOOLS" --user-data-dir="$WORK/chrome" \
@@ -69,7 +69,7 @@ if [ "$WHAT" = all ] || [ "$WHAT" = window ]; then
   [ -z "$PY" ] && [ -x "$ROOT/.venv/bin/python" ] && PY="$ROOT/.venv/bin/python"
   [ -z "$PY" ] && PY=python3
   if "$PY" -c 'import webview' 2>/dev/null; then
-    "$HERE/make_fixture.sh" "$FX"; rm -rf "$STATE"
+    python3 "$HERE/make_fixture.py" "$FX"; rm -rf "$STATE"
     "$PY" "$HERE/window_test.py" "$PY" "$ROOT" "$FX" "$STATE" || status=1
   else
     echo "  SKIPPED: pywebview not installed for $PY (see README)"

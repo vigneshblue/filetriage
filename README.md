@@ -1,0 +1,85 @@
+# FileTriage
+
+**Go through a messy folder: see every file, decide, clear the clutter.**
+
+You have a folder full of files you don't recognise: odd names, mixed types, years of leftovers. FileTriage lets you go through it with just the arrow keys. Each file previews instantly on the right, whether it's text, code, a web page, an image, a PDF, audio or video. You see when it was last changed, decide whether it's needed, then rename it or delete it on the spot and move on.
+
+Deleting is never scary. Everything goes to your system Trash or Recycle Bin. **Undo** (or Ctrl+Z) brings it back within 10 seconds, and the 🗑 list shows everything you've deleted, with date and time, so you can restore it later.
+
+Free and open source (MIT). Runs entirely on your computer. Nothing is uploaded anywhere.
+
+## Features
+
+- **Two panes:** files and folders on the left, live preview on the right
+- **Previews:** text and code, HTML (rendered, or as source), images, SVG, PDF (built-in viewer), audio, video. Large text files show their first 2 MB
+- **Dates at a glance:** last-modified date on every row and highlighted for the selected file
+- **Keyboard first:** move, preview, expand folders, rename, delete and undo without touching the mouse
+- **Folder tree:** expand folders in place (▸ / →) or open them (double-click / Enter)
+- **Rename** in place, and **edit** text files (Ctrl+S). Saving is safe: it won't overwrite changes made by another program, and it keeps line endings and permissions
+- **Safe delete:** to the system Trash / Recycle Bin, never permanently. Undo for 10 seconds, then restore from the 🗑 list
+- **Filter** by name and **show/hide hidden files**
+- Works on **Linux, Windows and macOS**, in its own app window
+
+## Keyboard
+
+| Key | What it does |
+|---|---|
+| ↑ / ↓ | Move through files (↑ on the first item selects `..`) |
+| → | Folder: expand it (again: step into it). File: move into the preview |
+| ← | Collapse a folder, or jump to the folder it's in |
+| Enter | Folder or `..`: open it. File: move into the preview |
+| Backspace | Go up one folder |
+| Tab | Switch between the file list and the preview |
+| Esc | Back to the file list (closes the editor / rename box) |
+| F2 | Rename |
+| Delete, Delete | Move to Trash (press twice to confirm) |
+| Ctrl+Z | Undo the last delete (within 10 seconds) |
+| Ctrl+S | Save, in the text editor |
+
+## Download
+
+Get the latest version from the **[Releases](../../releases)** page:
+
+| System | File | How to start |
+|---|---|---|
+| Windows 10/11 | `FileTriage-…-windows-x64.zip` | Unzip, run `FileTriage.exe` |
+| macOS | `FileTriage-…-macos.zip` | Unzip, move `FileTriage.app` to Applications, open it |
+| Linux (x64) | `FileTriage-…-linux-x64.tar.gz` | Extract, run `FileTriage/FileTriage` |
+
+**First launch warnings:** the builds aren't code-signed yet, so your system may warn you.
+- **Windows:** click *More info → Run anyway*.
+- **macOS:** right-click the app → *Open* → *Open*.
+- **Linux:** needs a desktop with GTK 3 and WebKitGTK, which most have. On Ubuntu/Debian: `sudo apt install gir1.2-webkit2-4.1`.
+
+## Run from source
+
+```
+git clone <this repository> && cd filetriage
+python3 -m pip install -r requirements.txt     # pywebview: the app window
+python3 -m filetriage [FOLDER]                 # or: --browser to use your web browser
+```
+
+On Linux, pywebview uses the system's GTK and WebKit (`sudo apt install python3-gi gir1.2-webkit2-4.1`). If pywebview isn't installed, FileTriage opens in your web browser instead.
+
+## Privacy and safety
+
+- The app's server listens only on your own computer (127.0.0.1) and needs a secret key that changes every launch, so other programs and websites can't use it.
+- It never deletes permanently. If something can't go to the Trash, the delete is refused.
+- It refuses to rename or delete drive roots, top-level system folders and your home folder.
+- HTML previews run sandboxed, and SVG images can't run scripts.
+- The list of deleted items is kept on your computer: `~/.local/state/filetriage` (Linux), `~/Library/Application Support/FileTriage` (macOS) or `%LOCALAPPDATA%\FileTriage` (Windows).
+
+## Development
+
+```
+tests/run.sh          # all tests: path helpers, server, browser (headless Chrome), app window
+tests/run.sh api      # quick server tests
+```
+
+See [tests/README.md](tests/README.md). Every push runs the tests on Linux, Windows and macOS (GitHub Actions). Pushing a version tag (`git tag v0.1.0 && git push --tags`) also builds all three apps, self-tests each build, and publishes them as a Release. [CHANGELOG.md](CHANGELOG.md) lists every change.
+
+Build locally with `pyinstaller packaging/filetriage.spec` (output in `dist/`).
+
+## License
+
+MIT, see [LICENSE](LICENSE). Includes [pdf.js](https://mozilla.github.io/pdf.js/) (Apache-2.0, in `filetriage/ui/vendor/pdfjs`). Uses [pywebview](https://pywebview.flowrl.com/) (BSD-3) for the app window.

@@ -1,13 +1,17 @@
 """Opens the real FileTriage app window (hidden) with the system's web engine and checks
 that the list loads and text, PDF and image previews work in it.
-Usage: window_test.py PYTHON PROJECT_ROOT FIXTURE STATE_DIR   (normally run via tests/run.sh)"""
+Usage: window_test.py PYTHON PROJECT_ROOT FIXTURE STATE_DIR   (runs `PYTHON -m filetriage`; normally via tests/run.sh)
+       window_test.py --exe PATH_TO_BUILT_APP FIXTURE STATE_DIR (checks a packaged build)"""
 import json, os, subprocess, sys, tempfile
 
-py, root, fx, state = sys.argv[1:5]
+if sys.argv[1] == "--exe":
+    exe, fx, state = sys.argv[2:5]; cmd, root = [exe, fx], None
+else:
+    py, root, fx, state = sys.argv[1:5]; cmd = [py, "-m", "filetriage", fx]
 out = os.path.join(tempfile.mkdtemp(), "selftest.json")
 env = dict(os.environ, FILETRIAGE_SELFTEST=out, FILETRIAGE_STATE_DIR=state)
 env.pop("NO_BROWSER", None)
-p = subprocess.run([py, "-m", "filetriage", fx], cwd=root, env=env, capture_output=True, text=True, timeout=90)
+p = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True, timeout=120)
 try:
     r = json.load(open(out))
 except (OSError, ValueError):

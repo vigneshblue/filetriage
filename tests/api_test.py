@@ -6,6 +6,8 @@ from urllib.parse import urlencode
 ROOT, FX, STATE, PORT = sys.argv[1:5]
 sys.path.insert(0, ROOT)
 results = []
+WIN = os.name == "nt"
+HAS_LINK = os.path.islink(os.path.join(FX, "link.txt"))  # Windows may not allow symlinks
 
 
 def check(name, cond, detail=""):
@@ -69,13 +71,14 @@ try:
     check("list: ~ is expanded", get("/api/list", p="~")[2].get("path") == os.path.expanduser("~"))
     check("list: relative path refused", "error" in get("/api/list", p="Desktop")[2])
     check("list: a file is not a folder", "Not a folder" in get("/api/list", p=FX + "/note.txt")[2].get("error", ""))
-    check("list: / works", get("/api/list", p="/")[2].get("path") == "/")
+    root = os.path.abspath(os.sep)  # "/" or "C:\\"
+    check("list: filesystem root works", get("/api/list", p=root)[2].get("path") == root)
 
     # ---------- previews ----------
     kinds = {f: get("/api/preview", p=f"{FX}/{f}")[2].get("kind") for f in
-             ["note.txt", "page.html", "pic.png", "pic.svg", "doc.pdf", "sound.wav", "bin.dat", "big.txt", "run.sh", "link.txt"]}
+             ["note.txt", "page.html", "pic.png", "pic.svg", "doc.pdf", "sound.wav", "bin.dat", "big.txt", "run.sh"] + (["link.txt"] if HAS_LINK else [])}
     expect = {"note.txt": "text", "page.html": "html", "pic.png": "image", "pic.svg": "image", "doc.pdf": "pdf",
-              "sound.wav": "audio", "bin.dat": "binary", "big.txt": "text", "run.sh": "text", "link.txt": "text"}
+              "sound.wav": "audio", "bin.dat": "binary", "big.txt": "text", "run.sh": "text", **({"link.txt": "text"} if HAS_LINK else {})}
     for f, k in expect.items():
         check(f"preview kind: {f} -> {k}", kinds[f] == k, kinds[f])
     big = get("/api/preview", p=f"{FX}/big.txt")[2]
@@ -100,7 +103,8 @@ try:
     check("save: refused if file changed since opened", "changed" in post("/api/save", {"p": f"{FX}/crlf.txt", "text": "x", "mtime": m})[1].get("error", ""))
     m = get("/api/preview", p=f"{FX}/run.sh")[2]["mtime"]
     post("/api/save", {"p": f"{FX}/run.sh", "text": "#!/bin/sh\necho bye\n", "mtime": m})
-    check("save: permissions kept (script stays executable)", oct(os.stat(f"{FX}/run.sh").st_mode & 0o777) == "0o755")
+    if not WIN:
+        check("save: permissions kept (script stays executable)", oct(os.stat(f"{FX}/run.sh").st_mode & 0o777) == "0o755")
     check("save: binary files refused", "Only text" in post("/api/save", {"p": f"{FX}/bin.dat", "text": "x", "mtime": "0"})[1].get("error", ""))
     check("save: no temp files left behind", not [f for f in os.listdir(FX) if f.endswith(".tmp")])
 
@@ -113,8 +117,9 @@ try:
           all(mod.protected(p) for p in ["/", "/usr", "/home", mod.HOME]) and not mod.protected(mod.HOME + "/Desktop/x"))
 
     # ---------- delete / log / restore ----------
-    code, r = post("/api/delete", {"p": f"{FX}/link.txt"})
-    check("delete symlink: only the link goes, target stays", r.get("ok") and not os.path.lexists(f"{FX}/link.txt") and os.path.exists(f"{FX}/note.txt"))
+    if HAS_LINK:
+        code, r = post("/api/delete", {"p": f"{FX}/link.txt"})
+        check("delete symlink: only the link goes, target stays", r.get("ok") and not os.path.lexists(f"{FX}/link.txt") and os.path.exists(f"{FX}/note.txt"))
     code, r = post("/api/delete", {"p": f"{FX}/fb-test-del1.txt"})
     check("delete: moved to Trash with an id for Undo", r.get("how") == "trash" and len(r.get("id", "")) == 32)
     log = get("/api/deleted")[2]["items"]
@@ -145,6 +150,8 @@ try:
     # ---------- names, protection, trash format (pure functions / this OS's trash) ----------
     check("valid names", all(mod.valid_name(n) for n in ["a.txt", "My File (2).pdf", ".env"]) and
           not any(mod.valid_name(n) for n in ["", ".", "..", "a/b"]))
+    if WIN:
+        check("Windows: names Windows can't use are refused", not any(mod.valid_name(n) for n in ["a:b", "a?", "CON", "nul.txt", "x.", "a\\b"]))
     if sys.platform.startswith("linux"):
         from filetriage import trash as tb
         open(f"{FX}/fb-test-fmt.txt", "w").write("x")
@@ -176,5 +183,5 @@ finally:
 ok = sum(r[0] for r in results)
 for passed, name, detail in results:
     print(("  PASS " if passed else "  FAIL ") + name + ("" if passed or not detail else f"   -> {detail}"))
-print(f"API: {ok}/{len(results)} passed")
+print(f"API ({sys.platform}): {ok}/{len(results)} passed")
 sys.exit(0 if ok == len(results) else 1)

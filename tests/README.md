@@ -17,6 +17,6 @@ It prints `PASS` / `FAIL` for each check and ends with `ALL PASSED` (exit code 0
 
 **How it stays safe**
 
-Each run builds fresh test files (`make_fixture.sh`) in a new temporary folder, uses its own deleted-items log, free ports and a private Chrome profile, and deletes it all afterwards. Your real files and your real deleted-items log are never touched. A few test files pass through the system Trash. `clean_trash.py` removes only items that came from the temporary test folder.
+Each run builds fresh test files (`make_fixture.py`) in a new temporary folder, uses its own deleted-items log, free ports and a private Chrome profile, and deletes it all afterwards. Your real files and your real deleted-items log are never touched. A few test files pass through the system Trash. `clean_trash.py` removes only items that came from the temporary test folder.
 
-**Needs:** python3 with python3-gi, gio, google-chrome (or chromium), and Node 22+.
+**Needs:** python3, Node 22+ and google-chrome (or chromium) for the browser tests, and pywebview for the app-window test.

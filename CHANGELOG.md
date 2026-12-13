@@ -3,6 +3,19 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-14 00:07:48 (+08:18:50) — Packaging, CI builds for 3 systems, MIT license, README
+
+Request: Package and publish the free version on GitHub as open source (stage 5 of 5).
+
+- LICENSE (MIT) and README: what FileTriage is for, features, keyboard, downloads, privacy, development
+- packaging/filetriage.spec: PyInstaller build for Linux, Windows and macOS (Linux build: ~49 MB compressed,
+  uses the desktop's own GTK icons/themes); the built Linux app passes the window self-test
+- .github/workflows/ci.yml: every push runs path + server tests on Linux, Windows and macOS (exercising each
+  system's Trash / Recycle Bin) and browser tests on Linux; a version tag also builds all three apps,
+  self-tests each build, and attaches them to a GitHub Release
+- Tests made portable: make_fixture.py (replaces the bash version), bundled tests/fixtures/doc.pdf,
+  Windows-aware checks; window_test.py can check a packaged build (--exe)
+
 ## 2026-12-14 00:00:50 (+08:11:52) — Native app window
 
 Request: Open as its own app window, not a browser tab (stage 4 of 5).
