@@ -3,6 +3,13 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-13 21:59:59 (+06:11:01) — Remove the Trash view, keep Undo
+
+Request: Undo button and Ctrl+Z are enough; remove the Trash button and Trash view.
+
+- Removed the Trash button, the Trash view and its Restore button
+- Kept: Undo button after a delete, and Ctrl+Z to restore the last deleted item
+
 ## 2026-12-13 21:58:03 (+06:09:05) — Undo delete and restore from Trash
 
 Request: Restore accidentally deleted files from inside the browser instead of going to the system Trash.
