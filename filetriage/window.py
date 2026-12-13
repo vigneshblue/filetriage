@@ -1,6 +1,6 @@
 """FileTriage in its own app window (no browser), using pywebview and the system's web engine:
 Edge WebView2 on Windows, WebKit on macOS, WebKitGTK on Linux."""
-import os
+import os, sys
 
 from filetriage import server
 
@@ -16,8 +16,21 @@ class Api:
         self.dirty = bool(dirty)
 
 
+def _set_linux_app_id():
+    """Name the window "filetriage" (WM_CLASS) so docks group it with its menu shortcut, not as "__main__.py"."""
+    try:
+        import gi
+        from gi.repository import GLib
+        GLib.set_prgname("filetriage")
+        GLib.set_application_name(TITLE)
+    except Exception:
+        pass
+
+
 def run(folder=None):
     import webview  # pywebview; imported here so browser mode works without it
+    if sys.platform.startswith("linux"):
+        _set_linux_app_id()
 
     srv, url = server.start(folder)
     api = Api()

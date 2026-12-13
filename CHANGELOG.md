@@ -3,6 +3,15 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-14 00:26:35 (+08:37:37) — Proper app id on Linux for the menu shortcut and dock
+
+Request: Open the app from the applications menu.
+
+- On Linux the window now identifies itself as "filetriage" (it showed up as "__main__.py"), so docks and
+  app switchers group it with its menu shortcut
+- (Outside the repo: a menu shortcut was added at ~/.local/share/applications/filetriage.desktop on this machine)
+- CI: all tests pass on Linux, Windows and macOS
+
 ## 2026-12-14 00:21:54 (+08:32:56) — Fix Windows restore with short (8.3) paths; portable test checks
 
 Request: Publish on GitHub (fixes from the first test run on Linux, Windows and macOS).
