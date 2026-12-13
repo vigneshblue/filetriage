@@ -3,6 +3,17 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-13 21:58:03 (+06:09:05) — Undo delete and restore from Trash
+
+Request: Restore accidentally deleted files from inside the browser instead of going to the system Trash.
+
+- After a delete, the message has an Undo button; Ctrl+Z also restores the last deleted item
+- New Trash view (button next to Home) lists everything in the system Trash, newest first,
+  with original folder and deletion time; filter works on names and original folders
+- Restore with the button, double-click, Enter or R; "Show it" jumps to the restored file
+- Never overwrites: if a file with the same name is back in that folder, restore is refused with a message
+- Esc / Backspace / "Back to files" leaves the Trash view
+
 ## 2026-12-13 21:50:50 (+06:01:52) — Fix arrow keys and Esc in the rename box
 
 Request: In the rename box, left/right arrows moved focus to the content instead of moving the cursor.

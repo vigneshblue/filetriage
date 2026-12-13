@@ -46,6 +46,38 @@ def is_text(path):
         return e.start > len(chunk) - 4  # cut mid-character at chunk end
 
 
+def trash_items():
+    """Everything in the system Trash (all drives), newest first."""
+    import gi
+    gi.require_version("Gio", "2.0")
+    from gi.repository import Gio
+    root = Gio.File.new_for_uri("trash:///")
+    attrs = "standard::name,standard::display-name,standard::type,standard::size,trash::orig-path,trash::deletion-date"
+    out = []
+    for info in root.enumerate_children(attrs, Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, None):
+        orig = info.get_attribute_byte_string("trash::orig-path") or ""
+        out.append({"uri": root.get_child(info.get_name()).get_uri(), "name": info.get_display_name(),
+                    "orig": orig, "deleted": info.get_attribute_string("trash::deletion-date") or "",
+                    "dir": info.get_file_type() == Gio.FileType.DIRECTORY, "size": info.get_size()})
+    out.sort(key=lambda i: i["deleted"], reverse=True)
+    return out
+
+
+def restore(uri):
+    if not uri.startswith("trash:///"):
+        raise ValueError("Not a Trash item")
+    item = next((i for i in trash_items() if i["uri"] == uri), None)
+    if not item:
+        raise FileNotFoundError("That item is no longer in the Trash")
+    if os.path.lexists(item["orig"]):
+        raise FileExistsError(f"Can't restore: '{os.path.basename(item['orig'])}' already exists in "
+                              f"{os.path.dirname(item['orig'])}. Rename or move that one first.")
+    r = subprocess.run(["gio", "trash", "--restore", uri], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip() or "Restore failed")
+    return item["orig"]
+
+
 def trash(path):
     if shutil.which("gio") and subprocess.run(["gio", "trash", path]).returncode == 0:
         return "trash"
@@ -130,6 +162,8 @@ class H(BaseHTTPRequestHandler):
         if not self.authed(q):
             return self.send(403, {"error": "bad token"})
         try:
+            if u.path == "/api/trash":
+                return self.send(200, {"items": trash_items()})
             rel = q.get("p", [""])[0]
             p = safe(rel)
             if u.path == "/api/list":
@@ -173,6 +207,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(403, {"error": "bad token"})
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            if u.path == "/api/restore":
+                return self.send(200, {"ok": True, "path": restore(body["uri"])})
             p = safe(body["p"])
             if protected(p) and u.path in ("/api/delete", "/api/rename"):
                 raise PermissionError(f"Refusing to rename or delete {p}")
@@ -198,7 +234,10 @@ class H(BaseHTTPRequestHandler):
                 st = os.stat(p)
                 return self.send(200, {"ok": True, "mtime": str(st.st_mtime_ns), "size": st.st_size})
             if u.path == "/api/delete":
-                return self.send(200, {"ok": True, "how": trash(p)})
+                how = trash(p)
+                # find the Trash entry we just made, so the page can offer Undo
+                uri = next((i["uri"] for i in trash_items() if i["orig"] == p), None) if how == "trash" else None
+                return self.send(200, {"ok": True, "how": how, "uri": uri})
             if u.path == "/api/rename":
                 new = body["name"].strip()
                 if not new or "/" in new or new in (".", ".."):
@@ -257,23 +296,29 @@ pre{margin:0;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre
 #editor{flex:1;width:100%;resize:none;border:0;outline:0;padding:16px;margin:0;background:var(--panel);color:var(--text);font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;tab-size:4}
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--panel)}.dirty{color:var(--muted);font-size:12px;margin-left:auto}
 #rename{flex:1;font:inherit;padding:5px 8px;border:1px solid var(--accent);border-radius:6px;background:var(--bg);color:var(--text)}
+header button.on{background:var(--sel);border-color:var(--accent);color:var(--accent)}
+#atoast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:6px 6px 6px 14px;border-radius:6px;display:flex;gap:12px;align-items:center;z-index:2;box-shadow:0 4px 16px rgba(0,0,0,.25)}
+#atoast[hidden]{display:none}#atoast button{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+#list .o{color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;max-width:40%}
+.info{display:grid;grid-template-columns:max-content 1fr;gap:8px 16px;margin-bottom:20px}.info b{color:var(--muted);font-weight:500}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 14px;border-radius:6px;opacity:0;transition:opacity .2s;pointer-events:none}
 </style></head><body>
 <header><b>Files</b>
  <div id="nav">
   <button id="btnHome" title="Home folder">🏠 Home</button>
+  <button id="btnTrash" title="See deleted files and restore them">🗑 Trash</button>
   <input id="path" placeholder="Type a folder path and press Enter, e.g. ~/Documents" title="Type any folder path and press Enter">
  </div>
  <span id="crumbs"></span></header>
 <main>
  <section id="left"><input id="filter" placeholder="Filter…"><label class="opt"><input type="checkbox" id="hidden"> Show hidden files</label><ul id="list" tabindex="0"></ul>
-  <div class="keys"><kbd>Tab</kbd> list ⇄ preview · <kbd>→</kbd>/<kbd>←</kbd> expand/collapse · <kbd>Enter</kbd> open folder</div></section>
+  <div class="keys"><kbd>Tab</kbd> list ⇄ preview · <kbd>→</kbd>/<kbd>←</kbd> expand/collapse · <kbd>Enter</kbd> open folder · <kbd>Ctrl+Z</kbd> undo delete</div></section>
  <section id="right">
   <div id="bar"><div id="title" class="empty" style="margin:0;text-align:left">Select a file</div>
-   <button id="btnEdit" hidden>Edit</button><button id="btnRename" disabled>Rename</button><button id="btnDelete" class="danger" disabled>Delete</button></div>
+   <button id="btnRestore" class="primary" hidden disabled title="Restore to its original folder (Enter)">↩ Restore</button><button id="btnEdit" hidden>Edit</button><button id="btnRename" disabled>Rename</button><button id="btnDelete" class="danger" disabled>Delete</button></div>
   <div id="content" tabindex="-1"><div class="empty">Select a file on the left to see its contents.</div></div>
  </section>
-</main><div id="toast"></div>
+</main><div id="toast"></div><div id="atoast" hidden><span></span><button></button></div>
 <script>
 const T="__TOKEN__",START=__START__,HOME=__HOME__;
 // cwd = folder shown at the top level; items = its entries; kids = loaded subfolder entries; open = expanded folders
@@ -298,7 +343,7 @@ function crumbs(){const c=$("crumbs");c.replaceChildren();const parts=cwd.split(
 async function fetchDir(p){const r=await api("/api/list",{p});if(r.error)return r;r.items.forEach(i=>i.path=joinP(r.path,i.name));return r}
 // open a folder as the new top-level view (double-click / Enter / path box / Home)
 async function load(p,keep){if(editing&&!keep){if(busy())return;closeEditor(true)}
- const r=await fetchDir(p);if(r.error)return toast(r.error);
+ const r=await fetchDir(p);if(r.error)return toast(r.error);if(mode!=="files"){setMode("files");keep=false}
  if(r.path!==cwd){$("filter").value="";open.clear();kids.clear()}
  cwd=r.path;items=r.items;crumbs();if(!keep)clearSel();render()}
 // re-read the top level and every expanded folder (after rename/delete/save)
@@ -316,7 +361,7 @@ function rows(){const f=$("filter").value.toLowerCase(),h=$("hidden").checked,ou
   if(f&&!i.name.toLowerCase().includes(f)&&child===0)out.length=start}};  // keep a folder if a child matches
  walk(items,0);return out}
 const findRow=p=>rows().find(r=>r.i.path===p);
-function render(){const ul=$("list");ul.replaceChildren();
+function render(){if(mode==="trash")return renderTrash();const ul=$("list");ul.replaceChildren();
  if(cwd!=="/")ul.append(el("li",{title:"Parent folder",onclick:()=>goUp()},[el("span",{className:"tw"}),el("span",{textContent:"⬆"}),el("span",{className:"n",textContent:".."})]));
  rows().forEach(({i,depth})=>{const isOpen=open.has(i.path);
   const tw=el("span",{className:"tw"+(i.dir?" on":""),textContent:i.dir?(isOpen?"▾":"▸"):"",title:i.dir?(isOpen?"Collapse":"Expand"):""});
@@ -325,7 +370,7 @@ function render(){const ul=$("list");ul.replaceChildren();
   const li=el("li",{className:sel===i.path?"sel":"",style:"padding-left:"+(6+depth*18)+"px",title:i.path},[tw,el("span",{textContent:i.dir?(isOpen?"📂":"📁"):"📄"}),el("span",{className:"n",textContent:i.name}),el("span",{className:"d",textContent:shortDate(i.mtime),title:fmtDate(i.mtime)}),el("span",{className:"s",textContent:i.dir?"":fmt(i.size),style:"min-width:56px;text-align:right"})]);
   li.onclick=()=>{select(i);focusList()};if(sel===i.path)requestAnimationFrame(()=>li.scrollIntoView({block:"nearest"}));
   li.ondblclick=()=>i.dir&&load(i.path).then(focusList);ul.append(li)})}
-function clearSel(){sel=null;$("btnEdit").hidden=true;$("content").className="";$("title").textContent="Select a file";$("title").className="empty";$("btnRename").disabled=$("btnDelete").disabled=true;
+function clearSel(){sel=null;tsel=null;$("btnRestore").disabled=true;$("btnEdit").hidden=true;$("content").className="";$("title").textContent="Select a file";$("title").className="empty";$("btnRename").disabled=$("btnDelete").disabled=true;
  $("content").replaceChildren(el("div",{className:"empty",textContent:"Select a file on the left to see its contents."}))}
 let editing=null; // {path,mtime,dirty}
 const busy=()=>{if(editing&&editing.dirty){toast("Unsaved changes — Save or Discard first");return true}return false};
@@ -384,9 +429,50 @@ $("btnRename").onclick=()=>{if(!sel)return;const t=$("title"),old=sel,oldName=ba
 $("btnDelete").onclick=async()=>{if(!sel)return;const b=$("btnDelete");
  if(b.dataset.confirm!==sel){b.dataset.confirm=sel;b.textContent="Click again to delete";setTimeout(()=>{b.dataset.confirm="";b.textContent="Delete"},3000);return}
  b.dataset.confirm="";b.textContent="Delete";const path=sel,v=rows(),idx=v.findIndex(r=>r.i.path===path),r=await post("/api/delete",{p:path});
- if(r.error)return toast(r.error);toast(r.how==="trash"?"Moved \""+baseName(path)+"\" to Trash":"Deleted \""+baseName(path)+"\"");
+ if(r.error)return toast(r.error);
+ if(r.uri){undoStack.push({uri:r.uri,path});actionToast("Moved \""+baseName(path)+"\" to Trash","Undo  (Ctrl+Z)",()=>undoDelete(r.uri))}
+ else toast("Deleted \""+baseName(path)+"\"");
  open.delete(path);focusList();await refresh();const nv=rows();const next=nv[Math.min(idx,nv.length-1)];next?select(next.i):clearSel()};
 $("filter").oninput=render;
+// ----- Trash: undo, list, restore -----
+let mode="files",trashList=[],tsel=null;const undoStack=[];  // undoStack: [{uri,path}] deleted this session
+function setMode(m){mode=m;$("btnRename").hidden=$("btnDelete").hidden=m==="trash";$("btnRestore").hidden=m!=="trash";$("btnRestore").disabled=true;$("btnTrash").className=m==="trash"?"on":""}
+function actionToast(msg,label,fn){const a=$("atoast");a.firstChild.textContent=msg;const b=a.lastChild;b.textContent=label;
+ b.onclick=()=>{a.hidden=true;fn()};a.hidden=false;clearTimeout(a._h);a._h=setTimeout(()=>a.hidden=true,8000)}
+async function restoreUri(uri){const r=await post("/api/restore",{uri});if(r.error){toast(r.error);return null}
+ const k=undoStack.findIndex(u=>u.uri===uri);if(k>=0)undoStack.splice(k,1);return r.path}
+async function showPath(p){await load(parentOf(p));const it=findRow(p);if(it)select(it.i);focusList()}
+async function undoDelete(uri){const u=uri?undoStack.find(x=>x.uri===uri):undoStack[undoStack.length-1];
+ if(!u)return toast("Nothing to undo");const p=await restoreUri(u.uri);if(!p)return;$("atoast").hidden=true;
+ toast("Restored \""+baseName(p)+"\"");if(mode==="trash")return openTrash(true);
+ if(parentOf(p)===cwd||open.has(parentOf(p))){await refresh();const it=findRow(p);if(it)select(it.i);focusList()}else showPath(p)}
+const delDate=t=>Date.parse(t.deleted)/1000;
+function trashRows(){const f=$("filter").value.toLowerCase();return trashList.filter(t=>!f||t.name.toLowerCase().includes(f)||t.orig.toLowerCase().includes(f))}
+async function openTrash(keep){if(!keep&&editing){if(busy())return;closeEditor(true)}
+ const r=await api("/api/trash",{});if(r.error)return toast(r.error);
+ if(mode!=="trash"){$("filter").value="";setMode("trash");keep=false}trashList=r.items;
+ const c=$("crumbs");c.replaceChildren(el("a",{textContent:"← Back to files",onclick:()=>load(cwd||START).then(focusList)}));
+ $("path").value="Trash";document.title="Trash — Files";
+ const was=tsel;clearSel();render();const t=keep&&trashList.find(x=>x.uri===was);if(t)selectTrash(t);focusList()}
+function renderTrash(){const ul=$("list");ul.replaceChildren();const v=trashRows();
+ if(!v.length)ul.append(el("li",{className:"empty",style:"justify-content:center"},[trashList.length?"No matches":"Trash is empty"]));
+ v.forEach(t=>{const li=el("li",{className:tsel===t.uri?"sel":"",title:t.orig},[el("span",{textContent:t.dir?"📁":"📄"}),el("span",{className:"n",textContent:t.name}),
+  el("span",{className:"o",textContent:pretty(parentOf(t.orig)||"/")}),el("span",{className:"d",textContent:shortDate(delDate(t)),title:"Deleted "+fmtDate(delDate(t))})]);
+  li.onclick=()=>{selectTrash(t);focusList()};li.ondblclick=()=>restoreTrash(t);
+  if(tsel===t.uri)requestAnimationFrame(()=>li.scrollIntoView({block:"nearest"}));ul.append(li)})}
+function selectTrash(t){tsel=t.uri;render();const ti=$("title");ti.className="";
+ ti.replaceChildren(el("span",{className:"fname",textContent:t.name,title:t.orig}),el("span",{className:"chip date",textContent:"🗑 Deleted "+fmtDate(delDate(t))}),el("span",{className:"chip",textContent:t.dir?"folder":fmt(t.size)}));
+ const b=$("btnRestore");b.disabled=false;b.onclick=()=>restoreTrash(t);const c=$("content");c.className="";c.scrollTop=0;
+ c.replaceChildren(el("div",{className:"info"},[el("b",{textContent:"Name"}),el("span",{textContent:t.name}),
+  el("b",{textContent:"Original folder"}),el("span",{textContent:pretty(parentOf(t.orig)||"/")}),
+  el("b",{textContent:"Deleted"}),el("span",{textContent:fmtDate(delDate(t))}),
+  el("b",{textContent:"Size"}),el("span",{textContent:t.dir?"folder":fmt(t.size)})]),
+  el("button",{className:"primary",textContent:"↩ Restore to "+pretty(parentOf(t.orig)||"/"),onclick:()=>restoreTrash(t)}),
+  el("p",{className:"dirty",style:"margin-top:12px",textContent:"Press Enter or R to restore · Esc to go back to your files"}))}
+async function restoreTrash(t){const v=trashRows(),idx=v.findIndex(x=>x.uri===t.uri);const p=await restoreUri(t.uri);if(!p)return;
+ actionToast("Restored \""+t.name+"\" to "+pretty(parentOf(p)||"/"),"Show it",()=>showPath(p));
+ await openTrash(false);const nv=trashRows(),n=nv[Math.min(idx,nv.length-1)];if(n)selectTrash(n);focusList()}
+$("btnTrash").onclick=()=>mode==="trash"?load(cwd||START).then(focusList):openTrash(false);
 function goUp(){const p=parentOf(cwd);if(!p)return;const from=cwd;
  load(p).then(()=>{const it=findRow(from);if(it&&cwd===p)select(it.i);focusList()})}  // land on the folder we came from
 $("btnHome").onclick=()=>load(HOME);
@@ -402,18 +488,25 @@ document.addEventListener("keydown",e=>{
  if(e.key!=="Tab"||e.ctrlKey||e.altKey||e.metaKey)return;
  if(["filter","path","rename","hidden"].includes(e.target.id))return;  // normal Tab inside the top inputs
  e.preventDefault();e.stopPropagation();
- if(inPreview())focusList();else if(sel)focusPreview();else focusList()},true);
+ if(inPreview())focusList();else if(sel||tsel)focusPreview();else focusList()},true);
 window.addEventListener("message",e=>{if(e.data==="fb-esc"&&[...document.querySelectorAll("#content iframe")].some(f=>f.contentWindow===e.source))focusList()});
 // capture phase so it runs before video/audio controls swallow the key
 document.addEventListener("keydown",e=>{if(!inPreview())return;const tag=e.target.tagName;
  if(tag==="TEXTAREA"||tag==="INPUT")return;  // editor and rename box handle their own Esc and arrows
  if(e.key==="Escape"||(e.key==="ArrowLeft"&&!["VIDEO","AUDIO"].includes(tag))){e.preventDefault();e.stopPropagation();focusList()}},true);
 document.addEventListener("keydown",e=>{if(["INPUT","VIDEO","AUDIO","TEXTAREA"].includes(e.target.tagName))return;
+ if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==="z"){e.preventDefault();undoDelete();return}
  if(inPreview()){  // arrows scroll the preview; nothing else
   const c=$("content");if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();c.scrollBy({top:e.key==="ArrowDown"?60:-60})}
   if(e.key==="PageDown"||e.key===" "){e.preventDefault();c.scrollBy({top:c.clientHeight*.9})}if(e.key==="PageUp"){e.preventDefault();c.scrollBy({top:-c.clientHeight*.9})}
   return}
  if(e.target.tagName==="BUTTON"&&(e.key==="Enter"||e.key===" "))return;
+ if(mode==="trash"){const v=trashRows(),k=v.findIndex(t=>t.uri===tsel);
+  if(e.key==="ArrowDown"){e.preventDefault();const n=k<0?v[0]:v[k+1];if(n)selectTrash(n)}
+  if(e.key==="ArrowUp"){e.preventDefault();const n=k<0?v[v.length-1]:v[k-1];if(n)selectTrash(n)}
+  if((e.key==="Enter"||e.key==="r"||e.key==="R")&&k>=0){e.preventDefault();restoreTrash(v[k])}
+  if(e.key==="Escape"||e.key==="Backspace"){e.preventDefault();load(cwd||START).then(focusList)}
+  return}
  const v=rows(),k=v.findIndex(r=>r.i.path===sel),cur=k>=0?v[k]:null;
  if(e.key==="ArrowDown"){e.preventDefault();const n=k<0?v[0]:v[k+1];if(n)select(n.i)}
  if(e.key==="ArrowUp"){e.preventDefault();const n=k<0?v[v.length-1]:v[k-1];if(n)select(n.i)}
