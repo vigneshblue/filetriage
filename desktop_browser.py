@@ -8,7 +8,8 @@ import json, mimetypes, os, secrets, shutil, subprocess, sys, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-ROOT = os.path.realpath(os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 else "~/Desktop"))
+HOME = os.path.expanduser("~")
+START = os.path.realpath(os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 else "~/Desktop"))
 TOKEN = secrets.token_urlsafe(24)
 MAX_TEXT = 2 * 1024 * 1024  # 2 MB preview limit
 for _ext, _type in {".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mkv": "video/x-matroska",
@@ -19,11 +20,18 @@ for _ext, _type in {".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/we
     mimetypes.add_type(_type, _ext)
 
 
-def safe(rel):
-    p = os.path.realpath(os.path.join(ROOT, rel or ""))
-    if p != ROOT and not p.startswith(ROOT + os.sep):
-        raise PermissionError("Path outside root")
-    return p
+def safe(path):
+    """Absolute, normalised path. Symlinks are NOT resolved, so deleting/renaming a
+    link affects the link itself, never its target."""
+    path = os.path.expanduser((path or "").strip())
+    if not os.path.isabs(path):
+        raise ValueError("Please give a full path, e.g. /home/you/Documents or ~/Documents")
+    return os.path.normpath(path)
+
+
+def protected(p):
+    # never rename/delete "/", top-level system folders like /usr or /home, or the home folder itself
+    return p == "/" or os.path.dirname(p) == "/" or p == HOME
 
 
 def is_text(path):
@@ -118,13 +126,15 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/":
             if not self.authed(q):
                 return self.send(403, "Forbidden: open the URL printed in the terminal.", "text/plain")
-            return self.send(200, PAGE.replace("__TOKEN__", TOKEN).replace("__ROOT__", ROOT), "text/html; charset=utf-8")
+            return self.send(200, PAGE.replace("__TOKEN__", TOKEN).replace("__START__", json.dumps(START)).replace("__HOME__", json.dumps(HOME)), "text/html; charset=utf-8")
         if not self.authed(q):
             return self.send(403, {"error": "bad token"})
         try:
             rel = q.get("p", [""])[0]
             p = safe(rel)
             if u.path == "/api/list":
+                if not os.path.isdir(p):
+                    raise NotADirectoryError(f"Not a folder: {p}")
                 items = []
                 for name in os.listdir(p):
                     fp = os.path.join(p, name)
@@ -134,7 +144,7 @@ class H(BaseHTTPRequestHandler):
                         continue
                     items.append({"name": name, "dir": os.path.isdir(fp), "size": st.st_size, "mtime": st.st_mtime})
                 items.sort(key=lambda i: (not i["dir"], i["name"].lower()))
-                return self.send(200, {"path": os.path.relpath(p, ROOT).replace(".", "", 1) if p == ROOT else os.path.relpath(p, ROOT), "items": items})
+                return self.send(200, {"path": p, "items": items})
             if u.path == "/api/preview":
                 mime = mimetypes.guess_type(p)[0] or ""
                 size = os.path.getsize(p)
@@ -164,8 +174,8 @@ class H(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             p = safe(body["p"])
-            if p == ROOT:
-                raise PermissionError("Cannot modify the root folder")
+            if protected(p) and u.path in ("/api/delete", "/api/rename"):
+                raise PermissionError(f"Refusing to rename or delete {p}")
             if u.path == "/api/save":
                 if not os.path.isfile(p) or not is_text(p):
                     raise ValueError("Only text files can be edited")
@@ -193,7 +203,7 @@ class H(BaseHTTPRequestHandler):
                 new = body["name"].strip()
                 if not new or "/" in new or new in (".", ".."):
                     raise ValueError("Invalid name")
-                dest = safe(os.path.join(os.path.dirname(os.path.relpath(p, ROOT)), new))
+                dest = os.path.join(os.path.dirname(p), new)
                 if os.path.exists(dest):
                     raise FileExistsError(f"'{new}' already exists")
                 os.rename(p, dest)
@@ -220,7 +230,16 @@ main{flex:1;display:flex;min-height:0}
 #list .n{overflow:hidden;text-overflow:ellipsis;flex:1}#list .s{color:var(--muted);font-size:12px}
 #right{flex:1;display:flex;flex-direction:column;min-width:0}
 #bar{padding:10px 16px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;min-height:52px}
-#title{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#meta{color:var(--muted);font-size:12px;font-weight:400;margin-left:8px}
+#title{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;gap:8px}
+#title .fname{overflow:hidden;text-overflow:ellipsis}
+.chip{flex:none;font-size:12px;font-weight:500;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.chip.date{background:var(--sel);border-color:var(--accent);color:var(--accent);font-weight:600}
+#list .d{color:var(--accent);font-size:11px;opacity:.85;min-width:68px;text-align:right}
+#nav{display:flex;gap:6px;align-items:center;flex:1;min-width:0}
+#path{flex:1;min-width:120px;font:13px ui-monospace,Menlo,Consolas,monospace;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text)}
+#path:focus{border-color:var(--accent);outline:0}
+#crumbs{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40%}
+.opt{display:flex;gap:6px;align-items:center;margin:0 10px 8px;color:var(--muted);font-size:12px}
 button{font:inherit;padding:6px 12px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--text);cursor:pointer}
 button:hover{border-color:var(--muted)}button.danger{color:var(--danger)}button:disabled{opacity:.4;cursor:default}
 #content{flex:1;overflow:auto;padding:16px}
@@ -235,9 +254,16 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--p
 #rename{flex:1;font:inherit;padding:5px 8px;border:1px solid var(--accent);border-radius:6px;background:var(--bg);color:var(--text)}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 14px;border-radius:6px;opacity:0;transition:opacity .2s;pointer-events:none}
 </style></head><body>
-<header><b>Desktop Files</b><span id="crumbs"></span></header>
+<header><b>Files</b>
+ <div id="nav">
+  <button id="btnUp" title="Parent folder (Backspace)">⬆ Parent</button>
+  <button id="btnHome" title="Home folder">🏠 Home</button>
+  <button id="btnDesk" title="Desktop">Desktop</button>
+  <input id="path" placeholder="Type a folder path and press Enter, e.g. ~/Documents" title="Type any folder path and press Enter">
+ </div>
+ <span id="crumbs"></span></header>
 <main>
- <section id="left"><input id="filter" placeholder="Filter…"><ul id="list"></ul></section>
+ <section id="left"><input id="filter" placeholder="Filter…"><label class="opt"><input type="checkbox" id="hidden"> Show hidden files</label><ul id="list"></ul></section>
  <section id="right">
   <div id="bar"><div id="title" class="empty" style="margin:0;text-align:left">Select a file</div>
    <button id="btnEdit" hidden>Edit</button><button id="btnRename" disabled>Rename</button><button id="btnDelete" class="danger" disabled>Delete</button></div>
@@ -245,30 +271,36 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--p
  </section>
 </main><div id="toast"></div>
 <script>
-const T="__TOKEN__";let cwd="",items=[],sel=null;
+const T="__TOKEN__",START=__START__,HOME=__HOME__;let cwd="",items=[],sel=null;
 const $=id=>document.getElementById(id);
 const api=(path,params)=>fetch(path+"?"+new URLSearchParams({t:T,...params})).then(r=>r.json());
 const post=(path,body)=>fetch(path,{method:"POST",headers:{"X-Token":T,"Content-Type":"application/json"},body:JSON.stringify(body)}).then(r=>r.json());
-const join=n=>cwd?cwd+"/"+n:n;
+const join=n=>cwd==="/"?"/"+n:cwd+"/"+n;
+const parentOf=p=>p==="/"?null:(p.slice(0,p.lastIndexOf("/"))||"/");
+const pretty=p=>p===HOME?"~":p.startsWith(HOME+"/")?"~"+p.slice(HOME.length):p;
+const fmtDate=t=>{const d=new Date(t*1000),now=new Date(),same=d.toDateString()===now.toDateString();
+ return same?"Today, "+d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}):d.toLocaleDateString([], {day:"numeric",month:"short",year:"numeric"})+", "+d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})};
+const shortDate=t=>{const d=new Date(t*1000);return d.getFullYear()===new Date().getFullYear()?d.toLocaleDateString([], {day:"numeric",month:"short"}):d.toLocaleDateString([], {day:"numeric",month:"short",year:"2-digit"})};
 const fmt=b=>b<1024?b+" B":b<1048576?(b/1024).toFixed(1)+" KB":(b/1048576).toFixed(1)+" MB";
 function toast(m){const t=$("toast");t.textContent=m;t.style.opacity=1;clearTimeout(t._h);t._h=setTimeout(()=>t.style.opacity=0,2200)}
 function el(tag,props={},kids=[]){const e=Object.assign(document.createElement(tag),props);kids.forEach(k=>e.append(k));return e}
-function crumbs(){const c=$("crumbs");c.replaceChildren();const parts=cwd?cwd.split("/"):[];
- c.append(el("a",{textContent:"Desktop",onclick:()=>load("")}));
- parts.forEach((p,i)=>{c.append(" / ");c.append(el("a",{textContent:p,onclick:()=>load(parts.slice(0,i+1).join("/"))}))})}
-async function load(p,keep){if(editing&&!keep){if(busy())return;closeEditor(true)}const r=await api("/api/list",{p});if(r.error)return toast(r.error);cwd=p;items=r.items;crumbs();
+function crumbs(){const c=$("crumbs");c.replaceChildren();const parts=cwd.split("/").filter(Boolean);
+ c.append(el("a",{textContent:"/",title:"/",onclick:()=>load("/")}));
+ parts.forEach((p,i)=>{if(i)c.append(" / ");c.append(el("a",{textContent:p,onclick:()=>load("/"+parts.slice(0,i+1).join("/"))}))});
+ c.title=cwd;$("path").value=pretty(cwd);$("btnUp").disabled=cwd==="/";document.title=(cwd.split("/").pop()||"/")+" — Files"}
+async function load(p,keep){if(editing&&!keep){if(busy())return;closeEditor(true)}const r=await api("/api/list",{p});if(r.error)return toast(r.error);const prev=cwd;cwd=r.path;items=r.items;if(prev!==cwd)$("filter").value="";crumbs();
  if(!keep)clearSel();render()}
-function render(){const f=$("filter").value.toLowerCase(),ul=$("list");ul.replaceChildren();
- if(cwd)ul.append(el("li",{onclick:()=>load(cwd.split("/").slice(0,-1).join("/"))},[el("span",{textContent:"⬆"}),el("span",{className:"n",textContent:".."})]));
- items.filter(i=>i.name.toLowerCase().includes(f)).forEach(i=>{
-  const li=el("li",{className:sel===i.name?"sel":""},[el("span",{textContent:i.dir?"📁":"📄"}),el("span",{className:"n",textContent:i.name,title:i.name}),el("span",{className:"s",textContent:i.dir?"":fmt(i.size)})]);
+function render(){const ul=$("list");ul.replaceChildren();
+ if(cwd!=="/")ul.append(el("li",{title:"Parent folder",onclick:()=>goUp()},[el("span",{textContent:"⬆"}),el("span",{className:"n",textContent:".."})]));
+ visible().forEach(i=>{
+  const li=el("li",{className:sel===i.name?"sel":""},[el("span",{textContent:i.dir?"📁":"📄"}),el("span",{className:"n",textContent:i.name,title:i.name}),el("span",{className:"d",textContent:shortDate(i.mtime),title:fmtDate(i.mtime)}),el("span",{className:"s",textContent:i.dir?"":fmt(i.size),style:"min-width:56px;text-align:right"})]);
   li.onclick=()=>select(i);if(sel===i.name)requestAnimationFrame(()=>li.scrollIntoView({block:"nearest"}));li.ondblclick=()=>i.dir&&load(join(i.name));ul.append(li)})}
 function clearSel(){sel=null;$("btnEdit").hidden=true;$("content").className="";$("title").textContent="Select a file";$("title").className="empty";$("btnRename").disabled=$("btnDelete").disabled=true;
  $("content").replaceChildren(el("div",{className:"empty",textContent:"Select a file on the left to see its contents."}))}
 let editing=null; // {name,mtime,dirty}
 const busy=()=>{if(editing&&editing.dirty){toast("Unsaved changes — Save or Discard first");return true}return false};
 window.addEventListener("beforeunload",e=>{if(editing&&editing.dirty){e.preventDefault();e.returnValue=""}});
-async function select(i){if(editing){if(busy())return;closeEditor(true)}sel=i.name;$("btnEdit").hidden=true;render();const t=$("title");t.className="";t.replaceChildren(i.name,el("span",{id:"meta",textContent:i.dir?"folder":fmt(i.size)+" · "+new Date(i.mtime*1000).toLocaleString()}));
+async function select(i){if(editing){if(busy())return;closeEditor(true)}sel=i.name;$("btnEdit").hidden=true;render();const t=$("title");t.className="";t.replaceChildren(el("span",{className:"fname",textContent:i.name,title:i.name}),el("span",{className:"chip date",title:"Last modified",textContent:"🕒 "+fmtDate(i.mtime)}),el("span",{className:"chip",textContent:i.dir?"folder":fmt(i.size)}));
  $("btnRename").disabled=$("btnDelete").disabled=false;const c=$("content");
  c.className="";if(i.dir){c.replaceChildren(el("div",{className:"empty",textContent:"Folder — double-click it on the left to open."}));return}
  const r=await api("/api/preview",{p:join(i.name)});if(sel!==i.name)return;
@@ -323,21 +355,28 @@ $("btnDelete").onclick=async()=>{if(!sel)return;const b=$("btnDelete");
  if(r.error)return toast(r.error);toast(r.how==="trash"?"Moved \""+name+"\" to Trash":"Deleted \""+name+"\"");
  b.blur();await load(cwd,true);const nv=visible();const next=nv[Math.min(idx,nv.length-1)];next?select(next):clearSel()};
 $("filter").oninput=render;
-const visible=()=>items.filter(i=>i.name.toLowerCase().includes($("filter").value.toLowerCase()));
+const visible=()=>{const f=$("filter").value.toLowerCase(),h=$("hidden").checked;return items.filter(i=>(h||!i.name.startsWith("."))&&i.name.toLowerCase().includes(f))};
+function goUp(){const p=parentOf(cwd);if(!p)return;const from=cwd.split("/").pop();
+ load(p).then(()=>{const it=items.find(x=>x.name===from);if(it&&cwd===p)select(it)})}  // land on the folder we came from
+$("btnUp").onclick=goUp;$("btnHome").onclick=()=>load(HOME);$("btnDesk").onclick=()=>load(START);
+$("hidden").onchange=render;
+$("path").onkeydown=e=>{if(e.key==="Enter"){const v=$("path").value.trim();load(v.startsWith("~")?HOME+v.slice(1):v).then(()=>$("path").blur())}
+ if(e.key==="Escape"){$("path").value=pretty(cwd);$("path").blur()}};
 document.addEventListener("keydown",e=>{if(["INPUT","VIDEO","AUDIO","TEXTAREA"].includes(e.target.tagName)||editing)return;const v=visible();
  const k=v.findIndex(i=>i.name===sel);
  if(e.key==="ArrowDown"){e.preventDefault();const n=k<0?v[0]:v[k+1];if(n)select(n)}
  if(e.key==="ArrowUp"){e.preventDefault();const n=k<0?v[v.length-1]:v[k-1];if(n)select(n)}
  if(e.key==="Enter"&&k>=0&&v[k].dir&&e.target.tagName!=="BUTTON"){load(join(v[k].name))}
+ if(e.key==="Backspace"&&e.target.tagName!=="BUTTON"){e.preventDefault();goUp()}
  if(!sel)return;
  if(e.key==="F2")$("btnRename").click();if(e.key==="Delete")$("btnDelete").click()});
-load("");
+load(START);
 </script></body></html>"""
 
 if __name__ == "__main__":
     srv = ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("PORT", 0))), H)
     url = f"http://127.0.0.1:{srv.server_address[1]}/?t={TOKEN}"
-    print(f"Browsing {ROOT}\nOpen: {url}\nCtrl+C to stop.", flush=True)
+    print(f"Browsing {START}\nOpen: {url}\nCtrl+C to stop.", flush=True)
     if not os.environ.get("NO_BROWSER"):
         webbrowser.open(url)
     try:

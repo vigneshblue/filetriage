@@ -3,6 +3,16 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-13 16:05:35 (+00:16:37) — Highlight dates; browse any folder
+
+Request: Make the date highlighted. Add the option to select the parent folder / any folder.
+
+- Modified date shown as a coloured badge; dates added to the file list
+- Browse any folder: Parent, Home, Desktop buttons, editable path box, clickable path
+- Show-hidden-files toggle (off by default)
+- Rename/Delete refuse /, top-level system folders, and the home folder
+- Fix: deleting a symlink no longer trashes the file it points to
+
 ## 2026-12-13 15:59:35 (+00:10:37) — Edit text files in place
 
 Request: Option to edit text files.
