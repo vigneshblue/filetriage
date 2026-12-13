@@ -11,6 +11,12 @@ from urllib.parse import urlparse, parse_qs
 ROOT = os.path.realpath(os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 else "~/Desktop"))
 TOKEN = secrets.token_urlsafe(24)
 MAX_TEXT = 2 * 1024 * 1024  # 2 MB preview limit
+for _ext, _type in {".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mkv": "video/x-matroska",
+                    ".mov": "video/quicktime", ".ogv": "video/ogg", ".avi": "video/x-msvideo", ".3gp": "video/3gpp",
+                    ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".wav": "audio/wav",
+                    ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac",
+                    ".weba": "audio/webm", ".svg": "image/svg+xml", ".webp": "image/webp", ".pdf": "application/pdf"}.items():
+    mimetypes.add_type(_type, _ext)
 
 
 def safe(rel):
@@ -61,6 +67,49 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def stream(self, path, mime):
+        size = os.path.getsize(path)
+        start, end, code = 0, size - 1, 200
+        rng = self.headers.get("Range", "")
+        if rng.startswith("bytes=") and "," not in rng:
+            a, _, b = rng[6:].partition("-")
+            try:
+                if a:
+                    start, end = int(a), min(int(b), size - 1) if b else size - 1
+                else:
+                    start, end = max(size - int(b), 0), size - 1
+                code = 206
+            except ValueError:
+                pass
+            if code == 206 and (start > end or start >= size):
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.end_headers()
+                return
+        self.send_response(code)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if mime == "image/svg+xml":  # never let an SVG run scripts
+            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+        if code == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        try:
+            with open(path, "rb") as f:
+                f.seek(start)
+                left = end - start + 1
+                while left > 0:
+                    chunk = f.read(min(1 << 20, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # browser cancelled (normal when seeking)
+
     def authed(self, q):
         return secrets.compare_digest(q.get("t", [""])[0] or self.headers.get("X-Token", ""), TOKEN)
 
@@ -103,8 +152,7 @@ class H(BaseHTTPRequestHandler):
                 mime = mimetypes.guess_type(p)[0] or "application/octet-stream"
                 if not mime.startswith(("image/", "video/", "audio/", "application/pdf")):
                     return self.send(400, {"error": "not previewable"})
-                with open(p, "rb") as f:
-                    return self.send(200, f.read(), mime, raw=True)
+                return self.stream(p, mime)
         except Exception as e:
             return self.send(400, {"error": str(e)})
         self.send(404, {"error": "not found"})
@@ -191,7 +239,7 @@ function render(){const f=$("filter").value.toLowerCase(),ul=$("list");ul.replac
  if(cwd)ul.append(el("li",{onclick:()=>load(cwd.split("/").slice(0,-1).join("/"))},[el("span",{textContent:"⬆"}),el("span",{className:"n",textContent:".."})]));
  items.filter(i=>i.name.toLowerCase().includes(f)).forEach(i=>{
   const li=el("li",{className:sel===i.name?"sel":""},[el("span",{textContent:i.dir?"📁":"📄"}),el("span",{className:"n",textContent:i.name,title:i.name}),el("span",{className:"s",textContent:i.dir?"":fmt(i.size)})]);
-  li.onclick=()=>select(i);li.ondblclick=()=>i.dir&&load(join(i.name));ul.append(li)})}
+  li.onclick=()=>select(i);if(sel===i.name)requestAnimationFrame(()=>li.scrollIntoView({block:"nearest"}));li.ondblclick=()=>i.dir&&load(join(i.name));ul.append(li)})}
 function clearSel(){sel=null;$("content").className="";$("title").textContent="Select a file";$("title").className="empty";$("btnRename").disabled=$("btnDelete").disabled=true;
  $("content").replaceChildren(el("div",{className:"empty",textContent:"Select a file on the left to see its contents."}))}
 async function select(i){sel=i.name;render();const t=$("title");t.className="";t.replaceChildren(i.name,el("span",{id:"meta",textContent:i.dir?"folder":fmt(i.size)+" · "+new Date(i.mtime*1000).toLocaleString()}));
@@ -210,8 +258,10 @@ async function select(i){sel=i.name;render();const t=$("title");t.className="";t
  else if(r.kind==="text")c.replaceChildren(pre());
  else if(r.kind==="image")c.replaceChildren(el("img",{src:raw}));
  else if(r.kind==="pdf"){c.className="full";c.replaceChildren(el("iframe",{src:raw}))}
- else if(r.kind==="video")c.replaceChildren(el("video",{src:raw,controls:true}));
- else if(r.kind==="audio")c.replaceChildren(el("audio",{src:raw,controls:true}));
+ else if(r.kind==="video"||r.kind==="audio"){
+  const m=el(r.kind,{src:raw,controls:true,preload:"metadata"});if(r.kind==="audio")m.style.width="100%";
+  m.onerror=()=>c.replaceChildren(el("div",{className:"empty",textContent:"Your browser can't play this "+r.kind+" format ("+r.mime+")."}));
+  c.replaceChildren(m)}
  else c.replaceChildren(el("div",{className:"empty",textContent:"Binary file ("+(r.mime||"unknown type")+") — no preview."}))}
 $("btnRename").onclick=()=>{if(!sel)return;const t=$("title"),old=sel;const inp=el("input",{id:"rename",value:old});t.replaceChildren(inp);inp.focus();
  const dot=old.lastIndexOf(".");inp.setSelectionRange(0,dot>0?dot:old.length);let done=false;
@@ -221,11 +271,17 @@ $("btnRename").onclick=()=>{if(!sel)return;const t=$("title"),old=sel;const inp=
  inp.onkeydown=e=>{if(e.key==="Enter")finish(true);if(e.key==="Escape")finish(false)};inp.onblur=()=>finish(true)};
 $("btnDelete").onclick=async()=>{if(!sel)return;const b=$("btnDelete");
  if(b.dataset.confirm!==sel){b.dataset.confirm=sel;b.textContent="Click again to delete";setTimeout(()=>{b.dataset.confirm="";b.textContent="Delete"},3000);return}
- b.dataset.confirm="";b.textContent="Delete";const name=sel,r=await post("/api/delete",{p:join(name)});
- if(r.error)return toast(r.error);toast(r.how==="trash"?"Moved \""+name+"\" to Trash":"Deleted \""+name+"\"");load(cwd)};
+ b.dataset.confirm="";b.textContent="Delete";const name=sel,v=visible(),idx=v.findIndex(i=>i.name===name),r=await post("/api/delete",{p:join(name)});
+ if(r.error)return toast(r.error);toast(r.how==="trash"?"Moved \""+name+"\" to Trash":"Deleted \""+name+"\"");
+ b.blur();await load(cwd,true);const nv=visible();const next=nv[Math.min(idx,nv.length-1)];next?select(next):clearSel()};
 $("filter").oninput=render;
-document.addEventListener("keydown",e=>{if(e.target.tagName==="INPUT"||!sel)return;const v=items.filter(i=>i.name.toLowerCase().includes($("filter").value.toLowerCase()));
- const k=v.findIndex(i=>i.name===sel);if(e.key==="ArrowDown"&&v[k+1]){e.preventDefault();select(v[k+1])}if(e.key==="ArrowUp"&&v[k-1]){e.preventDefault();select(v[k-1])}
+const visible=()=>items.filter(i=>i.name.toLowerCase().includes($("filter").value.toLowerCase()));
+document.addEventListener("keydown",e=>{if(["INPUT","VIDEO","AUDIO"].includes(e.target.tagName))return;const v=visible();
+ const k=v.findIndex(i=>i.name===sel);
+ if(e.key==="ArrowDown"){e.preventDefault();const n=k<0?v[0]:v[k+1];if(n)select(n)}
+ if(e.key==="ArrowUp"){e.preventDefault();const n=k<0?v[v.length-1]:v[k-1];if(n)select(n)}
+ if(e.key==="Enter"&&k>=0&&v[k].dir&&e.target.tagName!=="BUTTON"){load(join(v[k].name))}
+ if(!sel)return;
  if(e.key==="F2")$("btnRename").click();if(e.key==="Delete")$("btnDelete").click()});
 load("");
 </script></body></html>"""

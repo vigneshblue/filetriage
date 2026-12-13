@@ -3,6 +3,17 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-13 15:55:53 (+00:06:55) — Keep keyboard selection after delete; better audio/video
+
+Request: After deleting, arrows stopped working without a mouse click. Also add audio and video support.
+
+- After delete, the next file (or previous, if last) is selected automatically
+- Arrow keys work with nothing selected; selected row scrolls into view
+- Enter opens a selected folder
+- Streaming with HTTP Range requests so seeking works in media
+- Extra media types registered (mkv, webm, m4a, flac, opus, ...)
+- Friendly message when the browser can't play a format
+
 ## 2026-12-13 15:52:27 (+00:03:29) — Preview HTML pages, PDFs, SVG, video and audio
 
 Request: Add a preview option for files other than text: HTML, images, PDFs.
