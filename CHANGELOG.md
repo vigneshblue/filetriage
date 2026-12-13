@@ -3,6 +3,12 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-14 00:17:10 (+08:28:12) — Remove the app name from the top bar
+
+Request: Remove the "FileTriage" text at the top left, next to Home.
+
+- Removed the app name from the top bar (the window title already shows it), giving the path box more room
+
 ## 2026-12-14 00:13:21 (+08:24:23) — Dark theme by default with a light option; open in the home folder
 
 Request: Open in the home folder; dark theme by default (as it looked in Chrome) with an option to switch to light.
