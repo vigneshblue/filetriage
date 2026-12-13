@@ -56,7 +56,29 @@ function clearSel(){sel=null;$("btnEdit").hidden=true;$("content").className="";
 let editing=null; // {path,mtime,dirty}
 const busy=()=>{if(editing&&editing.dirty){toast("Unsaved changes — Save or Discard first");return true}return false};
 window.addEventListener("beforeunload",e=>{if(editing&&editing.dirty){e.preventDefault();e.returnValue=""}});
-async function select(i){if(editing){if(busy())return;closeEditor(true)}sel=i.path;overFrame=false;$("btnEdit").hidden=true;render();const t=$("title");t.className="";t.replaceChildren(el("span",{className:"fname",textContent:i.name,title:i.path}),el("span",{className:"chip date",title:"Last modified",textContent:"🕒 "+fmtDate(i.mtime)}),el("span",{className:"chip",textContent:i.dir?"folder":fmt(i.size)}));
+// ----- PDF preview: pdf.js renders pages into this page itself (same look on every OS, never steals the keyboard) -----
+let pdfDoc=null,pdfTask=null,pdfjs=null;
+function closePdf(){const t=pdfTask;pdfTask=null;pdfDoc=null;if(t)try{t.destroy()}catch(_){}}
+async function showPdf(c,url,path){
+ const info=el("div",{className:"pdfinfo",textContent:"Opening PDF…"}),pages=el("div",{className:"pdfpages"});
+ c.replaceChildren(info,pages);
+ try{
+  if(!pdfjs){pdfjs=await import("/ui/vendor/pdfjs/pdf.min.mjs");pdfjs.GlobalWorkerOptions.workerSrc="/ui/vendor/pdfjs/pdf.worker.min.mjs"}
+  const task=pdfjs.getDocument({url,isEvalSupported:false});
+  const doc=await task.promise;
+  if(sel!==path){task.destroy();return}
+  closePdf();pdfTask=task;pdfDoc=doc;info.textContent=doc.numPages+(doc.numPages===1?" page":" pages");
+  const width=Math.max(200,c.clientWidth-40),dpr=window.devicePixelRatio||1;
+  const first=await doc.getPage(1),vp1=first.getViewport({scale:1}),scale=width/vp1.width;
+  const draw=async(n,canvas)=>{if(canvas.dataset.done||pdfDoc!==doc)return;canvas.dataset.done=1;
+   const page=n===1?first:await doc.getPage(n),vp=page.getViewport({scale:scale*dpr});
+   canvas.width=vp.width;canvas.height=vp.height;await page.render({canvasContext:canvas.getContext("2d"),viewport:vp,canvas}).promise};
+  // draw pages as they scroll into view
+  const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){io.unobserve(e.target);draw(+e.target.dataset.n,e.target)}}),{root:c,rootMargin:"600px"});
+  for(let n=1;n<=doc.numPages;n++){const cv=el("canvas",{className:"pdfpage"});cv.dataset.n=n;
+   cv.style.width=width+"px";cv.style.height=Math.round(vp1.height*scale)+"px";pages.append(cv);io.observe(cv)}
+ }catch(e){if(sel===path)c.replaceChildren(el("div",{className:"empty",textContent:"Couldn't open this PDF"+(e&&e.name==="PasswordException"?" (it's password-protected).":".")}))}}
+async function select(i){if(editing){if(busy())return;closeEditor(true)}closePdf();sel=i.path;overFrame=false;$("btnEdit").hidden=true;render();const t=$("title");t.className="";t.replaceChildren(el("span",{className:"fname",textContent:i.name,title:i.path}),el("span",{className:"chip date",title:"Last modified",textContent:"🕒 "+fmtDate(i.mtime)}),el("span",{className:"chip",textContent:i.dir?"folder":fmt(i.size)}));
  $("btnRename").disabled=$("btnDelete").disabled=false;const c=$("content");
  c.className="";c.scrollTop=0;if(i.dir){c.replaceChildren(el("div",{className:"empty",textContent:"Folder — click ▸ (or press →) to expand it here, double-click (or Enter) to open it."}));return}
  const r=await api("/api/preview",{p:i.path});if(sel!==i.path)return;
@@ -71,7 +93,7 @@ async function select(i){if(editing){if(busy())return;closeEditor(true)}sel=i.pa
   bP.onclick=()=>show(true);bS.onclick=()=>show(false);c.replaceChildren(el("div",{className:"tabs"},[bP,bS]),pane);show(true)}
  else if(r.kind==="text")c.replaceChildren(pre());
  else if(r.kind==="image")c.replaceChildren(el("img",{src:raw}));
- else if(r.kind==="pdf"){c.className="full";c.replaceChildren(guardFrame(el("iframe",{src:raw})))}
+ else if(r.kind==="pdf")showPdf(c,raw,i.path);
  else if(r.kind==="video"||r.kind==="audio"){
   const m=el(r.kind,{src:raw,controls:true,preload:"metadata"});if(r.kind==="audio")m.style.width="100%";
   m.onerror=()=>c.replaceChildren(el("div",{className:"empty",textContent:"Your browser can't play this "+r.kind+" format ("+r.mime+")."}));

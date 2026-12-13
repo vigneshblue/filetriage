@@ -57,7 +57,10 @@ await ev(`[...document.querySelectorAll(".tabs button")].find(b=>b.textContent==
 check("HTML Source tab shows code", (await content()).includes("<h1"));
 await click("pic.png"); check("PNG shown as image", await ev(`!!document.querySelector("#content img")`));
 await click("pic.svg"); check("SVG shown as image", await ev(`!!document.querySelector("#content img")`));
-await click("doc.pdf"); check("PDF shown in viewer frame", await ev(`(document.querySelector("#content iframe")?.src||"").includes("/api/raw")`));
+await click("doc.pdf"); await sleep(2500);
+check("PDF pages drawn in the page by pdf.js", await ev(`document.querySelectorAll("#content canvas.pdfpage").length`) >= 4 &&
+      await ev(`document.querySelector("#content canvas.pdfpage").dataset.done==="1"&&document.querySelector("#content canvas.pdfpage").width>100`) &&
+      /\d+ pages/.test(await ev(`document.querySelector(".pdfinfo").textContent`)), await ev(`document.getElementById("content").innerText.slice(0,80)`));
 check("PDF has no Edit button", await ev(`$("btnEdit").hidden`));
 await click("sound.wav"); check("audio player shown", await ev(`!!document.querySelector("#content audio[controls]")`));
 await click("bin.dat"); check("binary: 'no preview' message", (await content()).includes("Binary file"));
@@ -114,12 +117,12 @@ await key("ArrowLeft"); check("← -> list", await focus() === "list");
 await click("page.html"); await key("Tab"); await sleep(300);
 check("Tab into HTML preview frame", await focus() === "IFRAME");
 await key("Tab"); await sleep(300); check("Tab inside HTML frame -> list", await focus() === "list");
-await click("doc.pdf"); await ev(`(()=>{const f=document.querySelector("#content iframe");f.focus();f.contentWindow.focus();window.dispatchEvent(new Event("blur"))})()`); await sleep(700);
-check("PDF grabbing focus on load is undone", await focus() === "list");
+await click("doc.pdf"); await sleep(2000);
+check("PDF loading doesn't take the keyboard", await focus() === "list");
 await key("ArrowDown"); check("…so ↓ keeps moving through files", await selName() !== "doc.pdf");
-await key("ArrowUp"); await key("Tab"); await ev(`(()=>{const f=document.querySelector("#content iframe");f.contentWindow.focus();window.dispatchEvent(new Event("blur"))})()`); await sleep(700);
-check("Tab into PDF on purpose keeps focus there", await focus() === "IFRAME");
-await key("Tab"); await ev(`focusList()`);
+await key("ArrowUp"); await sleep(1500); await key("Tab"); await key("ArrowDown"); await key("ArrowDown"); await key("ArrowDown");
+check("Tab into PDF, ↓ scrolls its pages", await focus() === "content" && await ev(`$("content").scrollTop`) > 0 && await selName() === "doc.pdf");
+await key("Tab");
 
 S("Rename");
 await click("fb-test-del2.txt"); await key("F2");

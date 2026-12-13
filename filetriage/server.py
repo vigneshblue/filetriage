@@ -12,8 +12,7 @@ from filetriage import trash as trashbin
 HOME = os.path.expanduser("~")
 START = HOME  # folder shown first; set by main()
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
-UI_FILES = {"/ui/app.js": "application/javascript; charset=utf-8", "/ui/paths.js": "application/javascript; charset=utf-8",
-            "/ui/app.css": "text/css; charset=utf-8"}
+UI_TYPES = {".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
 TOKEN = secrets.token_urlsafe(24)
 MAX_TEXT = 2 * 1024 * 1024  # 2 MB preview limit
 for _ext, _type in {".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mkv": "video/x-matroska",
@@ -259,9 +258,13 @@ class H(BaseHTTPRequestHandler):
                          "__SEP__": json.dumps(os.sep), "__WIN__": json.dumps(os.name == "nt")}.items():
                 page = page.replace(k, v)
             return self.send(200, page, "text/html; charset=utf-8")
-        if u.path in UI_FILES:  # the app's own script and styles (no secrets in them)
-            with open(os.path.join(UI_DIR, u.path[4:]), "rb") as f:
-                return self.send(200, f.read(), UI_FILES[u.path])
+        if u.path.startswith("/ui/"):  # the app's own scripts and styles (no secrets in them)
+            f = os.path.realpath(os.path.join(UI_DIR, *u.path[4:].split("/")))
+            ext = os.path.splitext(f)[1]
+            if f.startswith(os.path.join(os.path.realpath(UI_DIR), "")) and ext in UI_TYPES and os.path.isfile(f):
+                with open(f, "rb") as fh:
+                    return self.send(200, fh.read(), UI_TYPES[ext])
+            return self.send(404, {"error": "not found"})
         if not self.authed(q):
             return self.send(403, {"error": "bad token"})
         try:

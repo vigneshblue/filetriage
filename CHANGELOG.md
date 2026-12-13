@@ -3,6 +3,17 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-13 23:54:04 (+08:05:06) — Built-in PDF viewer (pdf.js)
+
+Request: Prepare FileTriage for distribution (stage 3 of 5: built-in PDF viewer).
+
+- PDFs are drawn inside the page by pdf.js (bundled, Apache-2.0, in filetriage/ui/vendor/pdfjs)
+  instead of the browser's own PDF viewer, which the Linux app window doesn't have
+- Same look on every OS; pages are drawn as you scroll; shows the page count
+- PDFs can no longer take over the arrow keys; Tab into the preview and ↑/↓ scroll the pages
+- The server now serves any file inside filetriage/ui (scripts/styles only, never outside that folder)
+- Tests: 22 path + 56 API + 86 UI checks passing
+
 ## 2026-12-13 23:49:46 (+08:00:48) — Windows and macOS support: paths, hidden files, Trash/Recycle Bin
 
 Request: Make FileTriage work on Windows and macOS (stage 2 of 5).

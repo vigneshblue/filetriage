@@ -50,3 +50,5 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--p
 #atoast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:6px 6px 6px 14px;border-radius:6px;display:flex;gap:12px;align-items:center;z-index:2;box-shadow:0 4px 16px rgba(0,0,0,.25)}
 #atoast[hidden]{display:none}#atoast button{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 14px;border-radius:6px;opacity:0;transition:opacity .2s;pointer-events:none}
+.pdfinfo{color:var(--muted);font-size:12px;margin-bottom:10px}.pdfpages{display:flex;flex-direction:column;gap:12px;align-items:center}
+.pdfpage{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25)}
