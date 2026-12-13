@@ -3,6 +3,16 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-13 15:59:35 (+00:10:37) — Edit text files in place
+
+Request: Option to edit text files.
+
+- Edit button for text and HTML files; Ctrl+S saves, Esc closes
+- Unsaved-changes guard (Discard needs two clicks; warns on tab close)
+- Refuses to save if the file changed on disk since it was opened
+- Atomic save; keeps Windows line endings and file permissions
+- Files over 2 MB are not editable (preview is truncated)
+
 ## 2026-12-13 15:55:53 (+00:06:55) — Keep keyboard selection after delete; better audio/video
 
 Request: After deleting, arrows stopped working without a mouse click. Also add audio and video support.

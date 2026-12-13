@@ -145,7 +145,7 @@ class H(BaseHTTPRequestHandler):
                     with open(p, "rb") as f:
                         data = f.read(MAX_TEXT)
                     kind = "html" if mime in ("text/html", "application/xhtml+xml") else "text"
-                    return self.send(200, {"kind": kind, "size": size, "truncated": size > MAX_TEXT,
+                    return self.send(200, {"kind": kind, "size": size, "mtime": str(os.stat(p).st_mtime_ns), "truncated": size > MAX_TEXT,
                                            "text": data.decode("utf-8", "replace")})
                 return self.send(200, {"kind": "binary", "size": size, "mime": mime})
             if u.path == "/api/raw":
@@ -166,6 +166,27 @@ class H(BaseHTTPRequestHandler):
             p = safe(body["p"])
             if p == ROOT:
                 raise PermissionError("Cannot modify the root folder")
+            if u.path == "/api/save":
+                if not os.path.isfile(p) or not is_text(p):
+                    raise ValueError("Only text files can be edited")
+                if str(os.stat(p).st_mtime_ns) != str(body.get("mtime")):
+                    raise RuntimeError("The file was changed by another program since you opened it. Close the editor and reopen the file.")
+                with open(p, "rb") as f:
+                    crlf = b"\r\n" in f.read(MAX_TEXT)
+                data = body["text"]
+                if crlf:  # keep Windows line endings if the file had them
+                    data = data.replace("\r\n", "\n").replace("\n", "\r\n")
+                tmp = os.path.join(os.path.dirname(p), f".{os.path.basename(p)}.{secrets.token_hex(4)}.tmp")
+                try:
+                    with open(tmp, "w", encoding="utf-8", newline="") as f:
+                        f.write(data)
+                    shutil.copymode(p, tmp)
+                    os.replace(tmp, p)  # atomic: never leaves a half-written file
+                finally:
+                    if os.path.exists(tmp):
+                        os.remove(tmp)
+                st = os.stat(p)
+                return self.send(200, {"ok": True, "mtime": str(st.st_mtime_ns), "size": st.st_size})
             if u.path == "/api/delete":
                 return self.send(200, {"ok": True, "how": trash(p)})
             if u.path == "/api/rename":
@@ -209,6 +230,8 @@ pre{margin:0;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre
 #content video{max-width:100%;max-height:100%}
 .tabs{display:flex;gap:4px;padding:8px 16px;border-bottom:1px solid var(--line)}.tabs button{padding:4px 10px}.tabs button.on{background:var(--sel);border-color:var(--accent)}
 .pane{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column}.pane.flush{padding:0}.empty{color:var(--muted);text-align:center;margin-top:20vh}
+#editor{flex:1;width:100%;resize:none;border:0;outline:0;padding:16px;margin:0;background:var(--panel);color:var(--text);font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;tab-size:4}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--panel)}.dirty{color:var(--muted);font-size:12px;margin-left:auto}
 #rename{flex:1;font:inherit;padding:5px 8px;border:1px solid var(--accent);border-radius:6px;background:var(--bg);color:var(--text)}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 14px;border-radius:6px;opacity:0;transition:opacity .2s;pointer-events:none}
 </style></head><body>
@@ -217,7 +240,7 @@ pre{margin:0;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre
  <section id="left"><input id="filter" placeholder="Filter…"><ul id="list"></ul></section>
  <section id="right">
   <div id="bar"><div id="title" class="empty" style="margin:0;text-align:left">Select a file</div>
-   <button id="btnRename" disabled>Rename</button><button id="btnDelete" class="danger" disabled>Delete</button></div>
+   <button id="btnEdit" hidden>Edit</button><button id="btnRename" disabled>Rename</button><button id="btnDelete" class="danger" disabled>Delete</button></div>
   <div id="content"><div class="empty">Select a file on the left to see its contents.</div></div>
  </section>
 </main><div id="toast"></div>
@@ -233,16 +256,19 @@ function el(tag,props={},kids=[]){const e=Object.assign(document.createElement(t
 function crumbs(){const c=$("crumbs");c.replaceChildren();const parts=cwd?cwd.split("/"):[];
  c.append(el("a",{textContent:"Desktop",onclick:()=>load("")}));
  parts.forEach((p,i)=>{c.append(" / ");c.append(el("a",{textContent:p,onclick:()=>load(parts.slice(0,i+1).join("/"))}))})}
-async function load(p,keep){const r=await api("/api/list",{p});if(r.error)return toast(r.error);cwd=p;items=r.items;crumbs();
+async function load(p,keep){if(editing&&!keep){if(busy())return;closeEditor(true)}const r=await api("/api/list",{p});if(r.error)return toast(r.error);cwd=p;items=r.items;crumbs();
  if(!keep)clearSel();render()}
 function render(){const f=$("filter").value.toLowerCase(),ul=$("list");ul.replaceChildren();
  if(cwd)ul.append(el("li",{onclick:()=>load(cwd.split("/").slice(0,-1).join("/"))},[el("span",{textContent:"⬆"}),el("span",{className:"n",textContent:".."})]));
  items.filter(i=>i.name.toLowerCase().includes(f)).forEach(i=>{
   const li=el("li",{className:sel===i.name?"sel":""},[el("span",{textContent:i.dir?"📁":"📄"}),el("span",{className:"n",textContent:i.name,title:i.name}),el("span",{className:"s",textContent:i.dir?"":fmt(i.size)})]);
   li.onclick=()=>select(i);if(sel===i.name)requestAnimationFrame(()=>li.scrollIntoView({block:"nearest"}));li.ondblclick=()=>i.dir&&load(join(i.name));ul.append(li)})}
-function clearSel(){sel=null;$("content").className="";$("title").textContent="Select a file";$("title").className="empty";$("btnRename").disabled=$("btnDelete").disabled=true;
+function clearSel(){sel=null;$("btnEdit").hidden=true;$("content").className="";$("title").textContent="Select a file";$("title").className="empty";$("btnRename").disabled=$("btnDelete").disabled=true;
  $("content").replaceChildren(el("div",{className:"empty",textContent:"Select a file on the left to see its contents."}))}
-async function select(i){sel=i.name;render();const t=$("title");t.className="";t.replaceChildren(i.name,el("span",{id:"meta",textContent:i.dir?"folder":fmt(i.size)+" · "+new Date(i.mtime*1000).toLocaleString()}));
+let editing=null; // {name,mtime,dirty}
+const busy=()=>{if(editing&&editing.dirty){toast("Unsaved changes — Save or Discard first");return true}return false};
+window.addEventListener("beforeunload",e=>{if(editing&&editing.dirty){e.preventDefault();e.returnValue=""}});
+async function select(i){if(editing){if(busy())return;closeEditor(true)}sel=i.name;$("btnEdit").hidden=true;render();const t=$("title");t.className="";t.replaceChildren(i.name,el("span",{id:"meta",textContent:i.dir?"folder":fmt(i.size)+" · "+new Date(i.mtime*1000).toLocaleString()}));
  $("btnRename").disabled=$("btnDelete").disabled=false;const c=$("content");
  c.className="";if(i.dir){c.replaceChildren(el("div",{className:"empty",textContent:"Folder — double-click it on the left to open."}));return}
  const r=await api("/api/preview",{p:join(i.name)});if(sel!==i.name)return;
@@ -256,6 +282,7 @@ async function select(i){sel=i.name;render();const t=$("title");t.className="";t
   const show=v=>{bP.className=v?"on":"";bS.className=v?"":"on";pane.className="pane"+(v?" flush":"");pane.replaceChildren(v?view():pre())};
   bP.onclick=()=>show(true);bS.onclick=()=>show(false);c.replaceChildren(el("div",{className:"tabs"},[bP,bS]),pane);show(true)}
  else if(r.kind==="text")c.replaceChildren(pre());
+ if((r.kind==="text"||r.kind==="html")&&!r.truncated){const b=$("btnEdit");b.hidden=false;b.onclick=()=>openEditor(i,r)}
  else if(r.kind==="image")c.replaceChildren(el("img",{src:raw}));
  else if(r.kind==="pdf"){c.className="full";c.replaceChildren(el("iframe",{src:raw}))}
  else if(r.kind==="video"||r.kind==="audio"){
@@ -263,6 +290,27 @@ async function select(i){sel=i.name;render();const t=$("title");t.className="";t
   m.onerror=()=>c.replaceChildren(el("div",{className:"empty",textContent:"Your browser can't play this "+r.kind+" format ("+r.mime+")."}));
   c.replaceChildren(m)}
  else c.replaceChildren(el("div",{className:"empty",textContent:"Binary file ("+(r.mime||"unknown type")+") — no preview."}))}
+function openEditor(i,r){
+ const c=$("content");c.className="full";editing={name:i.name,mtime:r.mtime,dirty:false};
+ $("btnEdit").hidden=true;$("btnRename").disabled=$("btnDelete").disabled=true;
+ const ta=el("textarea",{id:"editor",value:r.text,spellcheck:false});
+ const status=el("span",{className:"dirty",textContent:""});
+ const bSave=el("button",{className:"primary",textContent:"Save",title:"Ctrl+S"}),bClose=el("button",{textContent:"Close",title:"Esc"});
+ const mark=d=>{editing.dirty=d;status.textContent=d?"● Unsaved changes":"Saved";bClose.textContent=d?"Discard":"Close";bClose.dataset.confirm=""};
+ ta.oninput=()=>{if(!editing.dirty)mark(true)};
+ const save=async()=>{const res=await post("/api/save",{p:join(editing.name),text:ta.value,mtime:editing.mtime});
+  if(res.error)return toast(res.error);editing.mtime=res.mtime;r.text=ta.value;mark(false);toast("Saved");
+  const it=items.find(x=>x.name===editing.name);if(it){it.size=res.size}};
+ bSave.onclick=save;
+ bClose.onclick=()=>{if(editing.dirty&&bClose.dataset.confirm!=="1"){bClose.dataset.confirm="1";bClose.textContent="Click again to discard";return}closeEditor()};
+ ta.onkeydown=e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){e.preventDefault();save()}
+  else if(e.key==="Escape"){e.preventDefault();bClose.click()}
+  else if(e.key==="Tab"&&!e.shiftKey){e.preventDefault();ta.setRangeText("\t",ta.selectionStart,ta.selectionEnd,"end");ta.oninput()}};
+ c.replaceChildren(el("div",{className:"tabs"},[bSave,bClose,el("span",{className:"dirty",style:"margin-left:8px"},["Ctrl+S to save · Esc to close"]),status]),ta);
+ ta.focus();ta.setSelectionRange(0,0);ta.scrollTop=0}
+function closeEditor(silent){const name=editing&&editing.name;editing=null;$("btnRename").disabled=$("btnDelete").disabled=false;
+ if(silent)return;load(cwd,true).then(()=>{const it=items.find(x=>x.name===name);it?select(it):clearSel()})}
 $("btnRename").onclick=()=>{if(!sel)return;const t=$("title"),old=sel;const inp=el("input",{id:"rename",value:old});t.replaceChildren(inp);inp.focus();
  const dot=old.lastIndexOf(".");inp.setSelectionRange(0,dot>0?dot:old.length);let done=false;
  const finish=async ok=>{if(done)return;done=true;const n=inp.value.trim();
@@ -276,7 +324,7 @@ $("btnDelete").onclick=async()=>{if(!sel)return;const b=$("btnDelete");
  b.blur();await load(cwd,true);const nv=visible();const next=nv[Math.min(idx,nv.length-1)];next?select(next):clearSel()};
 $("filter").oninput=render;
 const visible=()=>items.filter(i=>i.name.toLowerCase().includes($("filter").value.toLowerCase()));
-document.addEventListener("keydown",e=>{if(["INPUT","VIDEO","AUDIO"].includes(e.target.tagName))return;const v=visible();
+document.addEventListener("keydown",e=>{if(["INPUT","VIDEO","AUDIO","TEXTAREA"].includes(e.target.tagName)||editing)return;const v=visible();
  const k=v.findIndex(i=>i.name===sel);
  if(e.key==="ArrowDown"){e.preventDefault();const n=k<0?v[0]:v[k+1];if(n)select(n)}
  if(e.key==="ArrowUp"){e.preventDefault();const n=k<0?v[v.length-1]:v[k-1];if(n)select(n)}
