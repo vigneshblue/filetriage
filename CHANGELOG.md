@@ -3,6 +3,16 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-13 22:51:47 (+07:02:49) — Add the regression test suite to the project
+
+Request: Keep the tests in the project.
+
+- tests/run.sh runs everything (or `api` / `ui` only) and exits non-zero on any failure
+- api_test.py: 47 server checks; ui_test.mjs: 86 browser checks in headless Chrome
+- make_fixture.sh builds fresh test files in a temporary folder each run; free ports,
+  separate deleted-items log and Chrome profile; clean_trash.py removes only test items from the Trash
+- tests/README.md explains what's covered and what's needed
+
 ## 2026-12-13 22:48:13 (+06:59:15) — Fix quick successive deletes (found in full retest)
 
 Request: Retest all functionality (found during the full regression run).

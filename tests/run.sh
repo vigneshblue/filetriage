@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Runs the regression tests for desktop_browser.py.
+#
+#   tests/run.sh          # server (API) tests + browser (UI) tests
+#   tests/run.sh api      # server tests only (~5 s)
+#   tests/run.sh ui       # browser tests only (~60 s)
+#
+# Everything happens on throwaway files in a temporary folder, with its own
+# deleted-items log, free ports and a private headless Chrome profile. A few
+# test files go through the real system Trash; they are removed again at the end.
+# Exit code is 0 only if every check passed.
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+APP="$HERE/../desktop_browser.py"
+WHAT=${1:-all}
+
+# ---- requirements ----
+CHROME=$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)
+missing=()
+[ -n "$CHROME" ] || missing+=("google-chrome or chromium")
+command -v gio >/dev/null || missing+=("gio")
+python3 -c 'import gi; gi.require_version("Gio", "2.0")' 2>/dev/null || missing+=("python3-gi")
+if [ "$WHAT" != api ]; then
+  node -e 'process.exit(typeof WebSocket === "function" ? 0 : 1)' 2>/dev/null || missing+=("node 22+")
+fi
+if [ ${#missing[@]} -gt 0 ]; then echo "Missing: ${missing[*]}"; exit 2; fi
+
+WORK=$(mktemp -d)
+FX="$WORK/suite/fx"          # the UI tests expect this folder layout
+STATE="$WORK/state"
+SRV=""; CH=""
+cleanup() {
+  [ -n "$SRV" ] && kill "$SRV" 2>/dev/null
+  [ -n "$CH" ] && kill "$CH" 2>/dev/null
+  wait 2>/dev/null
+  python3 -I "$HERE/clean_trash.py" "$FX" | tail -1
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+mkdir -p "$WORK/suite"
+status=0
+
+if [ "$WHAT" = all ] || [ "$WHAT" = api ]; then
+  echo "== Server (API) tests"
+  "$HERE/make_fixture.sh" "$FX"
+  python3 "$HERE/api_test.py" "$APP" "$FX" "$STATE" "$(free_port)" || status=1
+  python3 -I "$HERE/clean_trash.py" "$FX" >/dev/null
+fi
+
+if [ "$WHAT" = all ] || [ "$WHAT" = ui ]; then
+  echo "== Browser (UI) tests"
+  "$HERE/make_fixture.sh" "$FX"; rm -rf "$STATE"
+  PORT=$(free_port); DEVTOOLS=$(free_port)
+  XDG_STATE_HOME="$STATE" PORT=$PORT NO_BROWSER=1 python3 "$APP" "$FX" > "$WORK/server.log" 2>&1 & SRV=$!
+  "$CHROME" --headless=new --remote-debugging-port="$DEVTOOLS" --user-data-dir="$WORK/chrome" \
+    --no-first-run --window-size=1400,900 about:blank > /dev/null 2>&1 & CH=$!
+  for _ in $(seq 1 50); do   # wait for both to be ready
+    grep -q "Open:" "$WORK/server.log" 2>/dev/null && curl -s "http://127.0.0.1:$DEVTOOLS/json/version" >/dev/null && break
+    sleep 0.2
+  done
+  URL=$(grep -o 'http://[^ ]*' "$WORK/server.log" | head -1)
+  node "$HERE/ui_test.mjs" "$URL" "$DEVTOOLS" "$FX" || status=1
+fi
+
+[ $status -eq 0 ] && echo "ALL PASSED" || echo "SOME CHECKS FAILED"
+exit $status
