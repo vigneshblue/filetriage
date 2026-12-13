@@ -223,7 +223,8 @@ header{padding:10px 16px;border-bottom:1px solid var(--line);display:flex;gap:12
 header b{font-size:15px}#crumbs{color:var(--muted);font-size:13px}#crumbs a{color:var(--accent);cursor:pointer;text-decoration:none}
 main{flex:1;display:flex;min-height:0}
 #list:focus,#content:focus{outline:0}
-#left,#right{border-top:2px solid transparent}#left:focus-within:not(:has(#filter:focus,#hidden:focus)),#right:focus-within{border-top-color:var(--accent)}
+#left,#right{border-top:3px solid transparent}#left:focus-within:not(:has(#filter:focus,#hidden:focus)),#right:focus-within{border-top-color:var(--accent)}
+#list:not(:focus) li.sel{background:var(--bg);box-shadow:inset 3px 0 0 var(--muted)}#list:focus li.sel{box-shadow:inset 3px 0 0 var(--accent)}
 .keys{padding:6px 10px;border-top:1px solid var(--line);color:var(--muted);font-size:11px}.keys kbd{font:11px ui-monospace,monospace;border:1px solid var(--line);border-radius:3px;padding:0 4px}
 #left{width:340px;min-width:240px;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel)}
 #filter{margin:10px;padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);font:inherit}
@@ -265,7 +266,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--p
  <span id="crumbs"></span></header>
 <main>
  <section id="left"><input id="filter" placeholder="Filter…"><label class="opt"><input type="checkbox" id="hidden"> Show hidden files</label><ul id="list" tabindex="0"></ul>
-  <div class="keys"><kbd>→</kbd>/<kbd>Enter</kbd> into preview · <kbd>Esc</kbd>/<kbd>←</kbd> back to list</div></section>
+  <div class="keys"><kbd>Tab</kbd> switch list ⇄ preview · <kbd>Esc</kbd> back to list</div></section>
  <section id="right">
   <div id="bar"><div id="title" class="empty" style="margin:0;text-align:left">Select a file</div>
    <button id="btnEdit" hidden>Edit</button><button id="btnRename" disabled>Rename</button><button id="btnDelete" class="danger" disabled>Delete</button></div>
@@ -311,7 +312,7 @@ async function select(i){if(editing){if(busy())return;closeEditor(true)}sel=i.na
  if(r.error)c.replaceChildren(el("div",{className:"empty",textContent:r.error}));
  else if(r.kind==="html"){c.className="full";
   // srcdoc + sandbox: page runs in an isolated origin with no access to this app or its token
-  const view=()=>{const f=el("iframe",{sandbox:"allow-scripts allow-popups allow-forms",srcdoc:'<script>addEventListener("keydown",e=>{if(e.key==="Escape")parent.postMessage("fb-esc","*")},true)<\/script>'+r.text});return f};
+  const view=()=>{const f=el("iframe",{sandbox:"allow-scripts allow-popups allow-forms",srcdoc:'<script>addEventListener("keydown",e=>{if(e.key==="Escape"||(e.key==="Tab"&&!e.ctrlKey&&!e.altKey&&!e.metaKey)){e.preventDefault();parent.postMessage("fb-esc","*")}},true)<\/script>'+r.text});return f};
   const pane=el("div",{className:"pane flush"});const bP=el("button",{textContent:"Preview"}),bS=el("button",{textContent:"Source"});
   const show=v=>{bP.className=v?"on":"";bS.className=v?"":"on";pane.className="pane"+(v?" flush":"");pane.replaceChildren(v?view():pre())};
   bP.onclick=()=>show(true);bS.onclick=()=>show(false);c.replaceChildren(el("div",{className:"tabs"},[bP,bS]),pane);show(true)}
@@ -340,7 +341,7 @@ function openEditor(i,r){
  ta.onkeydown=e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){e.preventDefault();save()}
   else if(e.key==="Escape"){e.preventDefault();bClose.click()}
-  else if(e.key==="Tab"&&!e.shiftKey){e.preventDefault();ta.setRangeText("\t",ta.selectionStart,ta.selectionEnd,"end");ta.oninput()}};
+};
  c.replaceChildren(el("div",{className:"tabs"},[bSave,bClose,el("span",{className:"dirty",style:"margin-left:8px"},["Ctrl+S to save · Esc to close"]),status]),ta);
  ta.focus();ta.setSelectionRange(0,0);ta.scrollTop=0}
 function closeEditor(silent){const name=editing&&editing.name;editing=null;$("btnRename").disabled=$("btnDelete").disabled=false;if(!silent)focusList();
@@ -369,12 +370,17 @@ const inPreview=()=>$("right").contains(document.activeElement)&&document.active
 function focusPreview(){const c=$("content");
  const t=c.querySelector("textarea,video,audio,iframe");
  if(t){t.focus();if(t.tagName==="IFRAME"){try{t.contentWindow.focus()}catch(_){}}}else c.focus({preventScroll:true})}
+document.addEventListener("keydown",e=>{
+ if(e.key!=="Tab"||e.ctrlKey||e.altKey||e.metaKey)return;
+ if(["filter","path","rename","hidden"].includes(e.target.id))return;  // normal Tab inside the top inputs
+ e.preventDefault();e.stopPropagation();
+ if(inPreview())focusList();else if(sel)focusPreview();else focusList()},true);
 window.addEventListener("message",e=>{if(e.data==="fb-esc"&&[...document.querySelectorAll("#content iframe")].some(f=>f.contentWindow===e.source))focusList()});
 // capture phase so it runs before video/audio controls swallow the key
 document.addEventListener("keydown",e=>{if(!inPreview())return;const tag=e.target.tagName;
  if(tag==="TEXTAREA")return;  // the editor handles its own Esc (close) and arrows (cursor)
  if(e.key==="Escape"||(e.key==="ArrowLeft"&&!["VIDEO","AUDIO"].includes(tag))){e.preventDefault();e.stopPropagation();focusList()}},true);
-document.addEventListener("keydown",e=>{if(["INPUT","VIDEO","AUDIO","TEXTAREA"].includes(e.target.tagName)||editing)return;
+document.addEventListener("keydown",e=>{if(["INPUT","VIDEO","AUDIO","TEXTAREA"].includes(e.target.tagName))return;
  if(inPreview()){  // arrows scroll the preview; nothing else
   const c=$("content");if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();c.scrollBy({top:e.key==="ArrowDown"?60:-60})}
   if(e.key==="PageDown"||e.key===" "){e.preventDefault();c.scrollBy({top:c.clientHeight*.9})}if(e.key==="PageUp"){e.preventDefault();c.scrollBy({top:-c.clientHeight*.9})}

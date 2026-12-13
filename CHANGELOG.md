@@ -3,6 +3,14 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-13 16:18:13 (+00:29:15) — Use Tab to switch between list and preview
+
+Request: Shortcut is not working. Try some other shortcut.
+
+- Tab toggles list ⇄ preview from anywhere, including the editor and media players
+- Editor stays open with unsaved changes when tabbing to the list
+- Stronger visual cue for the active pane
+
 ## 2026-12-13 16:16:16 (+00:27:18) — Reset preview scroll when switching files
 
 Request: (found while testing the previous step)
