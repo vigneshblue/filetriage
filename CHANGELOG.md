@@ -3,6 +3,18 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-13 21:33:32 (+05:44:34) — Expandable folder tree in the file list
+
+Request: Expand folders in place with a down arrow and collapse them again; keep double-click to open a folder as a new view.
+
+- ▸ / ▾ arrow next to each folder expands its contents in place (indented), and collapses them again
+- Folders can be nested to any depth; contents load only when expanded
+- Double-click (or Enter) still opens a folder as a new view
+- Keyboard: → expands a folder (again: steps into it), ← collapses it (or jumps to the parent folder)
+- Filter also searches inside expanded folders, keeping the folders that lead to a match
+- Rename, delete and save work on files inside expanded folders; expanded folders stay open after changes
+- Fix: text files over 2 MB showed "Binary file — no preview" instead of their first 2 MB
+
 ## 2026-12-13 21:25:00 (+05:36:02) — Put the project under git
 
 Request: Initialise git and log every change as a separate commit with its time.
