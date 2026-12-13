@@ -46,7 +46,7 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def send(self, code, body, ctype="application/json"):
+    def send(self, code, body, ctype="application/json", raw=False):
         if isinstance(body, (dict, list)):
             body = json.dumps(body).encode()
         elif isinstance(body, str):
@@ -56,6 +56,8 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        if raw and ctype == "image/svg+xml":  # never let an SVG run scripts
+            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
         self.end_headers()
         self.wfile.write(body)
 
@@ -87,20 +89,22 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/preview":
                 mime = mimetypes.guess_type(p)[0] or ""
                 size = os.path.getsize(p)
-                if mime.startswith("image/"):
-                    return self.send(200, {"kind": "image", "size": size, "mime": mime})
+                for prefix, kind in (("image/", "image"), ("application/pdf", "pdf"), ("video/", "video"), ("audio/", "audio")):
+                    if mime.startswith(prefix):
+                        return self.send(200, {"kind": kind, "size": size, "mime": mime})
                 if is_text(p):
                     with open(p, "rb") as f:
                         data = f.read(MAX_TEXT)
-                    return self.send(200, {"kind": "text", "size": size, "truncated": size > MAX_TEXT,
+                    kind = "html" if mime in ("text/html", "application/xhtml+xml") else "text"
+                    return self.send(200, {"kind": kind, "size": size, "truncated": size > MAX_TEXT,
                                            "text": data.decode("utf-8", "replace")})
                 return self.send(200, {"kind": "binary", "size": size, "mime": mime})
             if u.path == "/api/raw":
                 mime = mimetypes.guess_type(p)[0] or "application/octet-stream"
-                if not mime.startswith("image/") or mime == "image/svg+xml":
-                    return self.send(400, {"error": "only images"})
+                if not mime.startswith(("image/", "video/", "audio/", "application/pdf")):
+                    return self.send(400, {"error": "not previewable"})
                 with open(p, "rb") as f:
-                    return self.send(200, f.read(), mime)
+                    return self.send(200, f.read(), mime, raw=True)
         except Exception as e:
             return self.send(400, {"error": str(e)})
         self.send(404, {"error": "not found"})
@@ -152,7 +156,11 @@ button{font:inherit;padding:6px 12px;border-radius:6px;border:1px solid var(--li
 button:hover{border-color:var(--muted)}button.danger{color:var(--danger)}button:disabled{opacity:.4;cursor:default}
 #content{flex:1;overflow:auto;padding:16px}
 pre{margin:0;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
-#content img{max-width:100%;max-height:100%}.empty{color:var(--muted);text-align:center;margin-top:20vh}
+#content img{max-width:100%;max-height:100%}
+#content.full{padding:0;display:flex;flex-direction:column}#content iframe{flex:1;border:0;width:100%;background:#fff}
+#content video{max-width:100%;max-height:100%}
+.tabs{display:flex;gap:4px;padding:8px 16px;border-bottom:1px solid var(--line)}.tabs button{padding:4px 10px}.tabs button.on{background:var(--sel);border-color:var(--accent)}
+.pane{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column}.pane.flush{padding:0}.empty{color:var(--muted);text-align:center;margin-top:20vh}
 #rename{flex:1;font:inherit;padding:5px 8px;border:1px solid var(--accent);border-radius:6px;background:var(--bg);color:var(--text)}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 14px;border-radius:6px;opacity:0;transition:opacity .2s;pointer-events:none}
 </style></head><body>
@@ -184,15 +192,26 @@ function render(){const f=$("filter").value.toLowerCase(),ul=$("list");ul.replac
  items.filter(i=>i.name.toLowerCase().includes(f)).forEach(i=>{
   const li=el("li",{className:sel===i.name?"sel":""},[el("span",{textContent:i.dir?"📁":"📄"}),el("span",{className:"n",textContent:i.name,title:i.name}),el("span",{className:"s",textContent:i.dir?"":fmt(i.size)})]);
   li.onclick=()=>select(i);li.ondblclick=()=>i.dir&&load(join(i.name));ul.append(li)})}
-function clearSel(){sel=null;$("title").textContent="Select a file";$("title").className="empty";$("btnRename").disabled=$("btnDelete").disabled=true;
+function clearSel(){sel=null;$("content").className="";$("title").textContent="Select a file";$("title").className="empty";$("btnRename").disabled=$("btnDelete").disabled=true;
  $("content").replaceChildren(el("div",{className:"empty",textContent:"Select a file on the left to see its contents."}))}
 async function select(i){sel=i.name;render();const t=$("title");t.className="";t.replaceChildren(i.name,el("span",{id:"meta",textContent:i.dir?"folder":fmt(i.size)+" · "+new Date(i.mtime*1000).toLocaleString()}));
  $("btnRename").disabled=$("btnDelete").disabled=false;const c=$("content");
- if(i.dir){c.replaceChildren(el("div",{className:"empty",textContent:"Folder — double-click it on the left to open."}));return}
+ c.className="";if(i.dir){c.replaceChildren(el("div",{className:"empty",textContent:"Folder — double-click it on the left to open."}));return}
  const r=await api("/api/preview",{p:join(i.name)});if(sel!==i.name)return;
+ const raw="/api/raw?"+new URLSearchParams({t:T,p:join(i.name)});c.className="";
+ const pre=()=>el("pre",{textContent:r.text+(r.truncated?"\n\n… (truncated)":"")});
  if(r.error)c.replaceChildren(el("div",{className:"empty",textContent:r.error}));
- else if(r.kind==="text")c.replaceChildren(el("pre",{textContent:r.text+(r.truncated?"\n\n… (truncated)":"")}));
- else if(r.kind==="image")c.replaceChildren(el("img",{src:"/api/raw?"+new URLSearchParams({t:T,p:join(i.name)})}));
+ else if(r.kind==="html"){c.className="full";
+  // srcdoc + sandbox: page runs in an isolated origin with no access to this app or its token
+  const view=()=>{const f=el("iframe",{sandbox:"allow-scripts allow-popups allow-forms",srcdoc:r.text});return f};
+  const pane=el("div",{className:"pane flush"});const bP=el("button",{textContent:"Preview"}),bS=el("button",{textContent:"Source"});
+  const show=v=>{bP.className=v?"on":"";bS.className=v?"":"on";pane.className="pane"+(v?" flush":"");pane.replaceChildren(v?view():pre())};
+  bP.onclick=()=>show(true);bS.onclick=()=>show(false);c.replaceChildren(el("div",{className:"tabs"},[bP,bS]),pane);show(true)}
+ else if(r.kind==="text")c.replaceChildren(pre());
+ else if(r.kind==="image")c.replaceChildren(el("img",{src:raw}));
+ else if(r.kind==="pdf"){c.className="full";c.replaceChildren(el("iframe",{src:raw}))}
+ else if(r.kind==="video")c.replaceChildren(el("video",{src:raw,controls:true}));
+ else if(r.kind==="audio")c.replaceChildren(el("audio",{src:raw,controls:true}));
  else c.replaceChildren(el("div",{className:"empty",textContent:"Binary file ("+(r.mime||"unknown type")+") — no preview."}))}
 $("btnRename").onclick=()=>{if(!sel)return;const t=$("title"),old=sel;const inp=el("input",{id:"rename",value:old});t.replaceChildren(inp);inp.focus();
  const dot=old.lastIndexOf(".");inp.setSelectionRange(0,dot>0?dot:old.length);let done=false;
