@@ -3,6 +3,13 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-13 16:08:40 (+00:19:42) — Remove Parent and Desktop buttons
+
+Request: Remove parent and desktop on the top buttons. Only home is enough.
+
+- Top bar now has only Home and the path box
+- Going up still works with Backspace or the `..` row
+
 ## 2026-12-13 16:05:35 (+00:16:37) — Highlight dates; browse any folder
 
 Request: Make the date highlighted. Add the option to select the parent folder / any folder.

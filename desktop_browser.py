@@ -256,9 +256,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--p
 </style></head><body>
 <header><b>Files</b>
  <div id="nav">
-  <button id="btnUp" title="Parent folder (Backspace)">⬆ Parent</button>
   <button id="btnHome" title="Home folder">🏠 Home</button>
-  <button id="btnDesk" title="Desktop">Desktop</button>
   <input id="path" placeholder="Type a folder path and press Enter, e.g. ~/Documents" title="Type any folder path and press Enter">
  </div>
  <span id="crumbs"></span></header>
@@ -287,7 +285,7 @@ function el(tag,props={},kids=[]){const e=Object.assign(document.createElement(t
 function crumbs(){const c=$("crumbs");c.replaceChildren();const parts=cwd.split("/").filter(Boolean);
  c.append(el("a",{textContent:"/",title:"/",onclick:()=>load("/")}));
  parts.forEach((p,i)=>{if(i)c.append(" / ");c.append(el("a",{textContent:p,onclick:()=>load("/"+parts.slice(0,i+1).join("/"))}))});
- c.title=cwd;$("path").value=pretty(cwd);$("btnUp").disabled=cwd==="/";document.title=(cwd.split("/").pop()||"/")+" — Files"}
+ c.title=cwd;$("path").value=pretty(cwd);document.title=(cwd.split("/").pop()||"/")+" — Files"}
 async function load(p,keep){if(editing&&!keep){if(busy())return;closeEditor(true)}const r=await api("/api/list",{p});if(r.error)return toast(r.error);const prev=cwd;cwd=r.path;items=r.items;if(prev!==cwd)$("filter").value="";crumbs();
  if(!keep)clearSel();render()}
 function render(){const ul=$("list");ul.replaceChildren();
@@ -358,7 +356,7 @@ $("filter").oninput=render;
 const visible=()=>{const f=$("filter").value.toLowerCase(),h=$("hidden").checked;return items.filter(i=>(h||!i.name.startsWith("."))&&i.name.toLowerCase().includes(f))};
 function goUp(){const p=parentOf(cwd);if(!p)return;const from=cwd.split("/").pop();
  load(p).then(()=>{const it=items.find(x=>x.name===from);if(it&&cwd===p)select(it)})}  // land on the folder we came from
-$("btnUp").onclick=goUp;$("btnHome").onclick=()=>load(HOME);$("btnDesk").onclick=()=>load(START);
+$("btnHome").onclick=()=>load(HOME);
 $("hidden").onchange=render;
 $("path").onkeydown=e=>{if(e.key==="Enter"){const v=$("path").value.trim();load(v.startsWith("~")?HOME+v.slice(1):v).then(()=>$("path").blur())}
  if(e.key==="Escape"){$("path").value=pretty(cwd);$("path").blur()}};
