@@ -3,6 +3,13 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-13 21:25:00 (+05:36:02) — Put the project under git
+
+Request: Initialise git and log every change as a separate commit with its time.
+
+- Rebuilt history from the session transcript, one commit per step, at the original times
+- Added this changelog and a .gitignore
+
 ## 2026-12-13 16:18:13 (+00:29:15) — Use Tab to switch between list and preview
 
 Request: Shortcut is not working. Try some other shortcut.
