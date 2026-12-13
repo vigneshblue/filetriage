@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Local Desktop file browser: list on the left, preview on the right, rename/delete.
+
+Runs on 127.0.0.1 only. API calls need a random per-run token.
+Deleted files go to the system Trash (via `gio trash`) so they can be restored.
+"""
+import json, mimetypes, os, secrets, shutil, subprocess, sys, webbrowser
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlparse, parse_qs
+
+ROOT = os.path.realpath(os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 else "~/Desktop"))
+TOKEN = secrets.token_urlsafe(24)
+MAX_TEXT = 2 * 1024 * 1024  # 2 MB preview limit
+
+
+def safe(rel):
+    p = os.path.realpath(os.path.join(ROOT, rel or ""))
+    if p != ROOT and not p.startswith(ROOT + os.sep):
+        raise PermissionError("Path outside root")
+    return p
+
+
+def is_text(path):
+    with open(path, "rb") as f:
+        chunk = f.read(8192)
+    if b"\0" in chunk:
+        return False
+    try:
+        chunk.decode("utf-8")
+        return True
+    except UnicodeDecodeError as e:
+        return e.start > len(chunk) - 4  # cut mid-character at chunk end
+
+
+def trash(path):
+    if shutil.which("gio") and subprocess.run(["gio", "trash", path]).returncode == 0:
+        return "trash"
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)
+    else:
+        os.remove(path)
+    return "deleted"
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, body, ctype="application/json"):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body).encode()
+        elif isinstance(body, str):
+            body = body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def authed(self, q):
+        return secrets.compare_digest(q.get("t", [""])[0] or self.headers.get("X-Token", ""), TOKEN)
+
+    def do_GET(self):
+        u = urlparse(self.path); q = parse_qs(u.query)
+        if u.path == "/":
+            if not self.authed(q):
+                return self.send(403, "Forbidden: open the URL printed in the terminal.", "text/plain")
+            return self.send(200, PAGE.replace("__TOKEN__", TOKEN).replace("__ROOT__", ROOT), "text/html; charset=utf-8")
+        if not self.authed(q):
+            return self.send(403, {"error": "bad token"})
+        try:
+            rel = q.get("p", [""])[0]
+            p = safe(rel)
+            if u.path == "/api/list":
+                items = []
+                for name in os.listdir(p):
+                    fp = os.path.join(p, name)
+                    try:
+                        st = os.stat(fp)
+                    except OSError:
+                        continue
+                    items.append({"name": name, "dir": os.path.isdir(fp), "size": st.st_size, "mtime": st.st_mtime})
+                items.sort(key=lambda i: (not i["dir"], i["name"].lower()))
+                return self.send(200, {"path": os.path.relpath(p, ROOT).replace(".", "", 1) if p == ROOT else os.path.relpath(p, ROOT), "items": items})
+            if u.path == "/api/preview":
+                mime = mimetypes.guess_type(p)[0] or ""
+                size = os.path.getsize(p)
+                if mime.startswith("image/"):
+                    return self.send(200, {"kind": "image", "size": size, "mime": mime})
+                if is_text(p):
+                    with open(p, "rb") as f:
+                        data = f.read(MAX_TEXT)
+                    return self.send(200, {"kind": "text", "size": size, "truncated": size > MAX_TEXT,
+                                           "text": data.decode("utf-8", "replace")})
+                return self.send(200, {"kind": "binary", "size": size, "mime": mime})
+            if u.path == "/api/raw":
+                mime = mimetypes.guess_type(p)[0] or "application/octet-stream"
+                if not mime.startswith("image/") or mime == "image/svg+xml":
+                    return self.send(400, {"error": "only images"})
+                with open(p, "rb") as f:
+                    return self.send(200, f.read(), mime)
+        except Exception as e:
+            return self.send(400, {"error": str(e)})
+        self.send(404, {"error": "not found"})
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        if not self.authed({}):
+            return self.send(403, {"error": "bad token"})
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            p = safe(body["p"])
+            if p == ROOT:
+                raise PermissionError("Cannot modify the root folder")
+            if u.path == "/api/delete":
+                return self.send(200, {"ok": True, "how": trash(p)})
+            if u.path == "/api/rename":
+                new = body["name"].strip()
+                if not new or "/" in new or new in (".", ".."):
+                    raise ValueError("Invalid name")
+                dest = safe(os.path.join(os.path.dirname(os.path.relpath(p, ROOT)), new))
+                if os.path.exists(dest):
+                    raise FileExistsError(f"'{new}' already exists")
+                os.rename(p, dest)
+                return self.send(200, {"ok": True})
+        except Exception as e:
+            return self.send(400, {"error": str(e)})
+        self.send(404, {"error": "not found"})
+
+
+PAGE = r"""<!doctype html><html><head><meta charset="utf-8"><title>Desktop Files</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#f7f7f8;--panel:#fff;--line:#e3e3e8;--text:#1d1d22;--muted:#6b6b76;--sel:#e8eefc;--accent:#2f5fd0;--danger:#c03535}
+@media (prefers-color-scheme:dark){:root{--bg:#17171a;--panel:#1f1f23;--line:#2e2e35;--text:#e8e8ec;--muted:#9a9aa5;--sel:#26304a;--accent:#7a9bf0;--danger:#ef6b6b}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column}
+header{padding:10px 16px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;background:var(--panel)}
+header b{font-size:15px}#crumbs{color:var(--muted);font-size:13px}#crumbs a{color:var(--accent);cursor:pointer;text-decoration:none}
+main{flex:1;display:flex;min-height:0}
+#left{width:340px;min-width:240px;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel)}
+#filter{margin:10px;padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);font:inherit}
+#list{flex:1;overflow:auto;list-style:none;margin:0;padding:0 6px 10px}
+#list li{padding:6px 10px;border-radius:6px;cursor:pointer;display:flex;gap:8px;align-items:center;white-space:nowrap}
+#list li:hover{background:var(--bg)}#list li.sel{background:var(--sel)}
+#list .n{overflow:hidden;text-overflow:ellipsis;flex:1}#list .s{color:var(--muted);font-size:12px}
+#right{flex:1;display:flex;flex-direction:column;min-width:0}
+#bar{padding:10px 16px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;min-height:52px}
+#title{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#meta{color:var(--muted);font-size:12px;font-weight:400;margin-left:8px}
+button{font:inherit;padding:6px 12px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--text);cursor:pointer}
+button:hover{border-color:var(--muted)}button.danger{color:var(--danger)}button:disabled{opacity:.4;cursor:default}
+#content{flex:1;overflow:auto;padding:16px}
+pre{margin:0;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+#content img{max-width:100%;max-height:100%}.empty{color:var(--muted);text-align:center;margin-top:20vh}
+#rename{flex:1;font:inherit;padding:5px 8px;border:1px solid var(--accent);border-radius:6px;background:var(--bg);color:var(--text)}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 14px;border-radius:6px;opacity:0;transition:opacity .2s;pointer-events:none}
+</style></head><body>
+<header><b>Desktop Files</b><span id="crumbs"></span></header>
+<main>
+ <section id="left"><input id="filter" placeholder="Filter…"><ul id="list"></ul></section>
+ <section id="right">
+  <div id="bar"><div id="title" class="empty" style="margin:0;text-align:left">Select a file</div>
+   <button id="btnRename" disabled>Rename</button><button id="btnDelete" class="danger" disabled>Delete</button></div>
+  <div id="content"><div class="empty">Select a file on the left to see its contents.</div></div>
+ </section>
+</main><div id="toast"></div>
+<script>
+const T="__TOKEN__";let cwd="",items=[],sel=null;
+const $=id=>document.getElementById(id);
+const api=(path,params)=>fetch(path+"?"+new URLSearchParams({t:T,...params})).then(r=>r.json());
+const post=(path,body)=>fetch(path,{method:"POST",headers:{"X-Token":T,"Content-Type":"application/json"},body:JSON.stringify(body)}).then(r=>r.json());
+const join=n=>cwd?cwd+"/"+n:n;
+const fmt=b=>b<1024?b+" B":b<1048576?(b/1024).toFixed(1)+" KB":(b/1048576).toFixed(1)+" MB";
+function toast(m){const t=$("toast");t.textContent=m;t.style.opacity=1;clearTimeout(t._h);t._h=setTimeout(()=>t.style.opacity=0,2200)}
+function el(tag,props={},kids=[]){const e=Object.assign(document.createElement(tag),props);kids.forEach(k=>e.append(k));return e}
+function crumbs(){const c=$("crumbs");c.replaceChildren();const parts=cwd?cwd.split("/"):[];
+ c.append(el("a",{textContent:"Desktop",onclick:()=>load("")}));
+ parts.forEach((p,i)=>{c.append(" / ");c.append(el("a",{textContent:p,onclick:()=>load(parts.slice(0,i+1).join("/"))}))})}
+async function load(p,keep){const r=await api("/api/list",{p});if(r.error)return toast(r.error);cwd=p;items=r.items;crumbs();
+ if(!keep)clearSel();render()}
+function render(){const f=$("filter").value.toLowerCase(),ul=$("list");ul.replaceChildren();
+ if(cwd)ul.append(el("li",{onclick:()=>load(cwd.split("/").slice(0,-1).join("/"))},[el("span",{textContent:"⬆"}),el("span",{className:"n",textContent:".."})]));
+ items.filter(i=>i.name.toLowerCase().includes(f)).forEach(i=>{
+  const li=el("li",{className:sel===i.name?"sel":""},[el("span",{textContent:i.dir?"📁":"📄"}),el("span",{className:"n",textContent:i.name,title:i.name}),el("span",{className:"s",textContent:i.dir?"":fmt(i.size)})]);
+  li.onclick=()=>select(i);li.ondblclick=()=>i.dir&&load(join(i.name));ul.append(li)})}
+function clearSel(){sel=null;$("title").textContent="Select a file";$("title").className="empty";$("btnRename").disabled=$("btnDelete").disabled=true;
+ $("content").replaceChildren(el("div",{className:"empty",textContent:"Select a file on the left to see its contents."}))}
+async function select(i){sel=i.name;render();const t=$("title");t.className="";t.replaceChildren(i.name,el("span",{id:"meta",textContent:i.dir?"folder":fmt(i.size)+" · "+new Date(i.mtime*1000).toLocaleString()}));
+ $("btnRename").disabled=$("btnDelete").disabled=false;const c=$("content");
+ if(i.dir){c.replaceChildren(el("div",{className:"empty",textContent:"Folder — double-click it on the left to open."}));return}
+ const r=await api("/api/preview",{p:join(i.name)});if(sel!==i.name)return;
+ if(r.error)c.replaceChildren(el("div",{className:"empty",textContent:r.error}));
+ else if(r.kind==="text")c.replaceChildren(el("pre",{textContent:r.text+(r.truncated?"\n\n… (truncated)":"")}));
+ else if(r.kind==="image")c.replaceChildren(el("img",{src:"/api/raw?"+new URLSearchParams({t:T,p:join(i.name)})}));
+ else c.replaceChildren(el("div",{className:"empty",textContent:"Binary file ("+(r.mime||"unknown type")+") — no preview."}))}
+$("btnRename").onclick=()=>{if(!sel)return;const t=$("title"),old=sel;const inp=el("input",{id:"rename",value:old});t.replaceChildren(inp);inp.focus();
+ const dot=old.lastIndexOf(".");inp.setSelectionRange(0,dot>0?dot:old.length);let done=false;
+ const finish=async ok=>{if(done)return;done=true;const n=inp.value.trim();
+  if(ok&&n&&n!==old){const r=await post("/api/rename",{p:join(old),name:n});if(r.error){toast(r.error)}else{toast("Renamed to "+n);sel=n}}
+  await load(cwd,true);const it=items.find(x=>x.name===sel);it?select(it):clearSel()};
+ inp.onkeydown=e=>{if(e.key==="Enter")finish(true);if(e.key==="Escape")finish(false)};inp.onblur=()=>finish(true)};
+$("btnDelete").onclick=async()=>{if(!sel)return;const b=$("btnDelete");
+ if(b.dataset.confirm!==sel){b.dataset.confirm=sel;b.textContent="Click again to delete";setTimeout(()=>{b.dataset.confirm="";b.textContent="Delete"},3000);return}
+ b.dataset.confirm="";b.textContent="Delete";const name=sel,r=await post("/api/delete",{p:join(name)});
+ if(r.error)return toast(r.error);toast(r.how==="trash"?"Moved \""+name+"\" to Trash":"Deleted \""+name+"\"");load(cwd)};
+$("filter").oninput=render;
+document.addEventListener("keydown",e=>{if(e.target.tagName==="INPUT"||!sel)return;const v=items.filter(i=>i.name.toLowerCase().includes($("filter").value.toLowerCase()));
+ const k=v.findIndex(i=>i.name===sel);if(e.key==="ArrowDown"&&v[k+1]){e.preventDefault();select(v[k+1])}if(e.key==="ArrowUp"&&v[k-1]){e.preventDefault();select(v[k-1])}
+ if(e.key==="F2")$("btnRename").click();if(e.key==="Delete")$("btnDelete").click()});
+load("");
+</script></body></html>"""
+
+if __name__ == "__main__":
+    srv = ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("PORT", 0))), H)
+    url = f"http://127.0.0.1:{srv.server_address[1]}/?t={TOKEN}"
+    print(f"Browsing {ROOT}\nOpen: {url}\nCtrl+C to stop.", flush=True)
+    if not os.environ.get("NO_BROWSER"):
+        webbrowser.open(url)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
