@@ -498,7 +498,8 @@ $("btnRename").onclick=()=>{if(!sel)return;const t=$("title"),old=sel,oldName=ba
   await refresh();const it=findRow(sel);it?select(it.i):clearSel();focusList()};
  inp.onkeydown=e=>{if(e.key==="Enter")finish(true);if(e.key==="Escape")finish(false)};inp.onblur=()=>finish(true)};
 $("btnDelete").onclick=async()=>{if(!sel)return;const b=$("btnDelete");
- if(b.dataset.confirm!==sel){b.dataset.confirm=sel;b.textContent="Click again to delete";setTimeout(()=>{b.dataset.confirm="";b.textContent="Delete"},3000);return}
+ clearTimeout(b._t);  // a timer left over from an earlier delete must not cancel this one
+ if(b.dataset.confirm!==sel){b.dataset.confirm=sel;b.textContent="Click again to delete";b._t=setTimeout(()=>{b.dataset.confirm="";b.textContent="Delete"},3000);return}
  b.dataset.confirm="";b.textContent="Delete";const path=sel,v=rows(),idx=v.findIndex(r=>r.i.path===path),r=await post("/api/delete",{p:path});
  if(r.error)return toast(r.error);
  updateBadge();if(r.uri){lastDel={uri:r.uri,path,at:Date.now()};actionToast("Moved \""+baseName(path)+"\" to Trash","Undo  (Ctrl+Z)",()=>undoDelete(),UNDO_MS)}

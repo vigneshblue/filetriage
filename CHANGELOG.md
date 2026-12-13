@@ -3,6 +3,14 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-13 22:48:13 (+06:59:15) — Fix quick successive deletes (found in full retest)
+
+Request: Retest all functionality (found during the full regression run).
+
+- Fix: deleting a second file within 3 seconds of another sometimes needed a third
+  press, because the first delete's leftover timer reset the "Click again" state
+- Full regression run: 47 server checks and 86 browser checks, all passing 3 times in a row
+
 ## 2026-12-13 22:18:35 (+06:29:37) — 10-second Undo and a list of deleted items
 
 Request: Undo should only work for a few seconds; add a small icon listing items deleted from this app,
