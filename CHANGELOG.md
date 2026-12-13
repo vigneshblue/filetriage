@@ -3,6 +3,19 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-13 22:18:35 (+06:29:37) — 10-second Undo and a list of deleted items
+
+Request: Undo should only work for a few seconds; add a small icon listing items deleted from this app,
+with date and time, so they can be restored easily.
+
+- Undo button and Ctrl+Z now work for 10 seconds after a delete, then expire with a hint
+- Small 🗑 icon next to the filter box, with a badge counting restorable items
+- It opens a list of everything deleted from this app, newest first: name, original folder,
+  date and time deleted, and a Restore button while the item is still in the Trash
+  (otherwise "Restored <date, time>", "No longer in Trash" or "Deleted permanently")
+- Keyboard: ↑/↓ between Restore buttons, Enter restores, Esc closes
+- The list is kept in ~/.local/state/desktop-browser/deleted.json, so it survives restarts
+
 ## 2026-12-13 22:10:18 (+06:21:20) — Select '..' with arrows; PDFs no longer steal the arrow keys
 
 Request: (1) Let arrow keys reach the ".." row and Enter go up a folder. (2) Selecting a PDF while

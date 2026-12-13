@@ -4,7 +4,7 @@
 Runs on 127.0.0.1 only. API calls need a random per-run token.
 Deleted files go to the system Trash (via `gio trash`) so they can be restored.
 """
-import json, mimetypes, os, secrets, shutil, subprocess, sys, webbrowser
+import json, mimetypes, os, secrets, shutil, subprocess, sys, threading, time, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
@@ -75,7 +75,64 @@ def restore(uri):
     r = subprocess.run(["gio", "trash", "--restore", uri], capture_output=True, text=True)
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip() or "Restore failed")
+    log_mark_restored(uri, item["orig"])
     return item["orig"]
+
+
+# ----- log of items deleted from this app (survives restarts) -----
+LOG_FILE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"),
+                        "desktop-browser", "deleted.json")
+LOG_LOCK = threading.Lock()
+
+
+def log_read():
+    try:
+        with open(LOG_FILE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def log_write(entries):
+    os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
+    tmp = LOG_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(entries[:500], f, indent=1)
+    os.replace(tmp, LOG_FILE)
+
+
+def log_add(entry):
+    with LOG_LOCK:
+        entries = log_read()
+        entries.insert(0, entry)
+        log_write(entries)
+
+
+def log_mark_restored(uri, orig):
+    with LOG_LOCK:
+        entries = log_read()
+        for e in entries:
+            if e.get("uri") == uri and e.get("orig") == orig and not e.get("restored"):
+                e["restored"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+                break
+        log_write(entries)
+
+
+def log_list():
+    """Logged deletions, newest first, each with a status: trash / restored / gone / permanent."""
+    in_trash = {(t["uri"], t["orig"]) for t in trash_items()}
+    out = []
+    for e in log_read():
+        if e.get("restored"):
+            status = "restored"
+        elif not e.get("uri"):
+            status = "permanent"
+        elif (e["uri"], e["orig"]) in in_trash:
+            status = "trash"
+        else:
+            status = "gone"  # emptied from the Trash, or restored outside this app
+        out.append({**e, "status": status})
+    return out
 
 
 def trash(path):
@@ -162,6 +219,8 @@ class H(BaseHTTPRequestHandler):
         if not self.authed(q):
             return self.send(403, {"error": "bad token"})
         try:
+            if u.path == "/api/deleted":
+                return self.send(200, {"items": log_list()})
             rel = q.get("p", [""])[0]
             p = safe(rel)
             if u.path == "/api/list":
@@ -232,10 +291,13 @@ class H(BaseHTTPRequestHandler):
                 st = os.stat(p)
                 return self.send(200, {"ok": True, "mtime": str(st.st_mtime_ns), "size": st.st_size})
             if u.path == "/api/delete":
+                is_dir, size = os.path.isdir(p) and not os.path.islink(p), os.lstat(p).st_size
                 how = trash(p)
-                # find the Trash entry we just made, so the page can offer Undo
-                uri = next((i["uri"] for i in trash_items() if i["orig"] == p), None) if how == "trash" else None
-                return self.send(200, {"ok": True, "how": how, "uri": uri})
+                # find the Trash entry we just made (newest one from this path), for Undo and the log
+                item = next((i for i in trash_items() if i["orig"] == p), None) if how == "trash" else None
+                log_add({"uri": item and item["uri"], "orig": p, "name": os.path.basename(p), "dir": is_dir, "size": size,
+                         "deleted": (item and item["deleted"]) or time.strftime("%Y-%m-%dT%H:%M:%S")})
+                return self.send(200, {"ok": True, "how": how, "uri": item and item["uri"]})
             if u.path == "/api/rename":
                 new = body["name"].strip()
                 if not new or "/" in new or new in (".", ".."):
@@ -264,6 +326,14 @@ main{flex:1;display:flex;min-height:0}
 #list:not(:focus) li.sel{background:var(--bg);box-shadow:inset 3px 0 0 var(--muted)}#list:focus li.sel{box-shadow:inset 3px 0 0 var(--accent)}
 .keys{padding:6px 10px;border-top:1px solid var(--line);color:var(--muted);font-size:11px}.keys kbd{font:11px ui-monospace,monospace;border:1px solid var(--line);border-radius:3px;padding:0 4px}
 #left{width:340px;min-width:240px;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel)}
+.frow{display:flex;gap:6px;align-items:center;margin:10px}.frow #filter{margin:0;flex:1;min-width:0}
+#btnDeleted{padding:5px 8px;position:relative;line-height:1}#btnDeleted .badge{position:absolute;top:-6px;right:-6px;background:var(--danger);color:#fff;border-radius:999px;font-size:10px;padding:1px 5px;font-weight:700}
+#btnDeleted .badge:empty{display:none}
+#delpanel{position:fixed;z-index:3;width:460px;max-width:calc(100vw - 20px);max-height:65vh;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+#delpanel[hidden]{display:none}#delpanel header{padding:10px 12px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;background:none}
+#delpanel .dl{overflow:auto;padding:4px 0}.drow{display:grid;grid-template-columns:22px 1fr auto;gap:2px 10px;padding:8px 12px;align-items:center;border-bottom:1px solid var(--line)}
+.drow:last-child{border-bottom:0}.drow .dn{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.drow .df{grid-column:2;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drow .dt{grid-column:2;color:var(--accent);font-size:12px}.drow .da{grid-row:1/span 3;grid-column:3}.drow.done{opacity:.6}.drow .st{font-size:12px;color:var(--muted)}
 #filter{margin:10px;padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);font:inherit}
 #list{flex:1;overflow:auto;list-style:none;margin:0;padding:0 6px 10px}
 #list li{padding:6px 10px;border-radius:6px;cursor:pointer;display:flex;gap:8px;align-items:center;white-space:nowrap}
@@ -305,7 +375,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--p
  </div>
  <span id="crumbs"></span></header>
 <main>
- <section id="left"><input id="filter" placeholder="Filter…"><label class="opt"><input type="checkbox" id="hidden"> Show hidden files</label><ul id="list" tabindex="0"></ul>
+ <section id="left"><div class="frow"><input id="filter" placeholder="Filter…"><button id="btnDeleted" title="Files deleted from this app — see and restore them">🗑<span class="badge"></span></button></div><label class="opt"><input type="checkbox" id="hidden"> Show hidden files</label><ul id="list" tabindex="0"></ul>
   <div class="keys"><kbd>Tab</kbd> list ⇄ preview · <kbd>→</kbd>/<kbd>←</kbd> expand/collapse · <kbd>Enter</kbd> open folder · <kbd>Ctrl+Z</kbd> undo delete</div></section>
  <section id="right">
   <div id="bar"><div id="title" class="empty" style="margin:0;text-align:left">Select a file</div>
@@ -313,6 +383,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--p
   <div id="content" tabindex="-1"><div class="empty">Select a file on the left to see its contents.</div></div>
  </section>
 </main><div id="toast"></div><div id="atoast" hidden><span></span><button></button></div>
+<div id="delpanel" hidden role="dialog" aria-label="Deleted from this app"><header><b>Deleted from this app</b><button id="delClose" title="Close (Esc)">×</button></header><div class="dl" id="dellist"></div></div>
 <script>
 const T="__TOKEN__",START=__START__,HOME=__HOME__;
 // cwd = folder shown at the top level; items = its entries; kids = loaded subfolder entries; open = expanded folders
@@ -430,21 +501,49 @@ $("btnDelete").onclick=async()=>{if(!sel)return;const b=$("btnDelete");
  if(b.dataset.confirm!==sel){b.dataset.confirm=sel;b.textContent="Click again to delete";setTimeout(()=>{b.dataset.confirm="";b.textContent="Delete"},3000);return}
  b.dataset.confirm="";b.textContent="Delete";const path=sel,v=rows(),idx=v.findIndex(r=>r.i.path===path),r=await post("/api/delete",{p:path});
  if(r.error)return toast(r.error);
- if(r.uri){undoStack.push({uri:r.uri,path});actionToast("Moved \""+baseName(path)+"\" to Trash","Undo  (Ctrl+Z)",()=>undoDelete(r.uri))}
+ updateBadge();if(r.uri){lastDel={uri:r.uri,path,at:Date.now()};actionToast("Moved \""+baseName(path)+"\" to Trash","Undo  (Ctrl+Z)",()=>undoDelete(),UNDO_MS)}
  else toast("Deleted \""+baseName(path)+"\"");
  open.delete(path);focusList();await refresh();const nv=rows();const next=nv[Math.min(idx,nv.length-1)];next?select(next.i):clearSel()};
 $("filter").oninput=render;
 // ----- Undo delete -----
-const undoStack=[];  // undoStack: [{uri,path}] deleted this session
-function actionToast(msg,label,fn){const a=$("atoast");a.firstChild.textContent=msg;const b=a.lastChild;b.textContent=label;
- b.onclick=()=>{a.hidden=true;fn()};a.hidden=false;clearTimeout(a._h);a._h=setTimeout(()=>a.hidden=true,8000)}
+const UNDO_MS=10000;let lastDel=null;  // {uri,path,at}: Undo / Ctrl+Z only work for 10 s after a delete
+function actionToast(msg,label,fn,ms=8000){const a=$("atoast");a.firstChild.textContent=msg;const b=a.lastChild;b.textContent=label;
+ b.onclick=()=>{a.hidden=true;fn()};a.hidden=false;clearTimeout(a._h);a._h=setTimeout(()=>a.hidden=true,ms)}
 async function restoreUri(uri){const r=await post("/api/restore",{uri});if(r.error){toast(r.error);return null}
- const k=undoStack.findIndex(u=>u.uri===uri);if(k>=0)undoStack.splice(k,1);return r.path}
+ if(lastDel&&lastDel.uri===uri)lastDel=null;updateBadge();return r.path}
 async function showPath(p){await load(parentOf(p));const it=findRow(p);if(it)select(it.i);focusList()}
-async function undoDelete(uri){const u=uri?undoStack.find(x=>x.uri===uri):undoStack[undoStack.length-1];
- if(!u)return toast("Nothing to undo");const p=await restoreUri(u.uri);if(!p)return;$("atoast").hidden=true;
+async function undoDelete(){const u=lastDel;
+ if(!u||Date.now()-u.at>UNDO_MS){lastDel=null;return toast("Undo is only available for 10 seconds — use 🗑 next to the filter to restore older deletions")}
+ const p=await restoreUri(u.uri);if(!p)return;$("atoast").hidden=true;
  toast("Restored \""+baseName(p)+"\"");
  if(parentOf(p)===cwd||open.has(parentOf(p))){await refresh();const it=findRow(p);if(it)select(it.i);focusList()}else showPath(p)}
+// ----- 🗑 Deleted from this app -----
+const fullDate=s=>{const d=new Date(s);return d.toLocaleDateString([], {weekday:"short",day:"numeric",month:"short",year:"numeric"})+", "+d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit",second:"2-digit"})};
+async function updateBadge(){const r=await api("/api/deleted",{});if(r.error)return;$("btnDeleted").querySelector(".badge").textContent=r.items.filter(x=>x.status==="trash").length||""}
+async function openDeleted(focusIdx){const r=await api("/api/deleted",{});if(r.error)return toast(r.error);
+ const L=$("dellist");L.replaceChildren();
+ if(!r.items.length)L.append(el("div",{className:"empty",style:"margin:30px 0",textContent:"Nothing deleted from this app yet."}));
+ r.items.forEach(x=>{const ok=x.status==="trash";
+  const act=ok?el("button",{className:"primary",textContent:"↩ Restore",title:"Restore to "+x.orig,onclick:()=>restoreFromPanel(x)})
+   :el("span",{className:"st",textContent:{restored:"Restored "+(x.restored?fullDate(x.restored):""),gone:"No longer in Trash",permanent:"Deleted permanently"}[x.status]});
+  L.append(el("div",{className:"drow"+(ok?"":" done"),title:x.orig},[el("span",{textContent:x.dir?"📁":"📄"}),el("span",{className:"dn",textContent:x.name}),act,
+   el("span",{className:"df",textContent:"from "+pretty(parentOf(x.orig)||"/")}),el("span",{className:"dt",textContent:"🕒 Deleted "+fullDate(x.deleted)})]))});
+ const P=$("delpanel"),b=$("btnDeleted").getBoundingClientRect();P.style.left=Math.max(10,b.left)+"px";P.style.top=(b.bottom+6)+"px";P.hidden=false;
+ const btns=[...L.querySelectorAll("button")];(btns[Math.min(focusIdx||0,btns.length-1)]||$("delClose")).focus();
+ $("btnDeleted").querySelector(".badge").textContent=r.items.filter(x=>x.status==="trash").length||""}
+function closeDeleted(){if($("delpanel").hidden)return;$("delpanel").hidden=true;focusList()}
+async function restoreFromPanel(x){const idx=[...$("dellist").querySelectorAll("button")].findIndex(b=>b.title==="Restore to "+x.orig);
+ const p=await restoreUri(x.uri);if(!p)return;
+ actionToast("Restored \""+x.name+"\" to "+pretty(parentOf(p)||"/"),"Show it",()=>{closeDeleted();showPath(p)});
+ await openDeleted(idx);if(parentOf(p)===cwd||open.has(parentOf(p)))refresh()}
+$("btnDeleted").onclick=()=>$("delpanel").hidden?openDeleted():closeDeleted();
+$("delClose").onclick=closeDeleted;
+document.addEventListener("mousedown",e=>{if(!$("delpanel").hidden&&!$("delpanel").contains(e.target)&&!$("btnDeleted").contains(e.target))closeDeleted()});
+$("delpanel").addEventListener("keydown",e=>{const btns=[...$("delpanel").querySelectorAll("#dellist button")],k=btns.indexOf(document.activeElement);
+ if(e.key==="Escape"){e.preventDefault();closeDeleted()}
+ if(e.key==="ArrowDown"&&btns.length){e.preventDefault();btns[Math.min(k+1,btns.length-1)].focus()}
+ if(e.key==="ArrowUp"&&btns.length){e.preventDefault();btns[Math.max(k-1,0)].focus()}
+ e.stopPropagation()});
 function goUp(){const p=parentOf(cwd);if(!p)return;const from=cwd;
  load(p).then(()=>{const it=findRow(from);if(it&&cwd===p)select(it.i);focusList()})}  // land on the folder we came from
 $("btnHome").onclick=()=>load(HOME);
@@ -464,7 +563,7 @@ function focusPreview(){wantPreview=true;const c=$("content");
  if(t){t.focus();if(t.tagName==="IFRAME"){try{t.contentWindow.focus()}catch(_){}}}else c.focus({preventScroll:true})}
 document.addEventListener("keydown",e=>{
  if(e.key!=="Tab"||e.ctrlKey||e.altKey||e.metaKey)return;
- if(["filter","path","rename","hidden"].includes(e.target.id))return;  // normal Tab inside the top inputs
+ if(["filter","path","rename","hidden"].includes(e.target.id)||$("delpanel").contains(e.target))return;  // normal Tab in inputs / deleted panel
  e.preventDefault();e.stopPropagation();
  if(inPreview())focusList();else if(sel)focusPreview();else focusList()},true);
 window.addEventListener("message",e=>{if(e.data==="fb-esc"&&[...document.querySelectorAll("#content iframe")].some(f=>f.contentWindow===e.source))focusList()});
@@ -498,7 +597,7 @@ document.addEventListener("keydown",e=>{if(["INPUT","VIDEO","AUDIO","TEXTAREA"].
   else{const p=findRow(parentOf(cur.i.path));if(p)select(p.i)}}  // otherwise: jump to its folder
  if(e.key==="Enter"){e.preventDefault();cur.i.dir?load(cur.i.path).then(focusList):focusPreview()}
  if(e.key==="F2")$("btnRename").click();if(e.key==="Delete")$("btnDelete").click()});
-load(START).then(focusList);
+load(START).then(focusList);updateBadge();
 </script></body></html>"""
 
 if __name__ == "__main__":
