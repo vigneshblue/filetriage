@@ -5,20 +5,16 @@ let cwd="",items=[],sel=null;const kids=new Map(),open=new Set();
 const $=id=>document.getElementById(id);
 const api=(path,params)=>fetch(path+"?"+new URLSearchParams({t:T,...params})).then(r=>r.json());
 const post=(path,body)=>fetch(path,{method:"POST",headers:{"X-Token":T,"Content-Type":"application/json"},body:JSON.stringify(body)}).then(r=>r.json());
-const joinP=(dir,n)=>dir==="/"?"/"+n:dir+"/"+n;
-const parentOf=p=>p==="/"?null:(p.slice(0,p.lastIndexOf("/"))||"/");
-const baseName=p=>p.slice(p.lastIndexOf("/")+1);
-const pretty=p=>p===HOME?"~":p.startsWith(HOME+"/")?"~"+p.slice(HOME.length):p;
+const {SEP,joinP,parentOf,baseName,isInside,pretty,expand,ancestors}=makePaths(FT.sep,FT.win,FT.home);  // see paths.js
 const fmtDate=t=>{const d=new Date(t*1000),now=new Date(),same=d.toDateString()===now.toDateString();
  return same?"Today, "+d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}):d.toLocaleDateString([], {day:"numeric",month:"short",year:"numeric"})+", "+d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})};
 const shortDate=t=>{const d=new Date(t*1000);return d.getFullYear()===new Date().getFullYear()?d.toLocaleDateString([], {day:"numeric",month:"short"}):d.toLocaleDateString([], {day:"numeric",month:"short",year:"2-digit"})};
 const fmt=b=>b<1024?b+" B":b<1048576?(b/1024).toFixed(1)+" KB":(b/1048576).toFixed(1)+" MB";
 function toast(m){const t=$("toast");t.textContent=m;t.style.opacity=1;clearTimeout(t._h);t._h=setTimeout(()=>t.style.opacity=0,2200)}
 function el(tag,props={},kids=[]){const e=Object.assign(document.createElement(tag),props);kids.forEach(k=>e.append(k));return e}
-function crumbs(){const c=$("crumbs");c.replaceChildren();const parts=cwd.split("/").filter(Boolean);
- c.append(el("a",{textContent:"/",title:"/",onclick:()=>load("/")}));
- parts.forEach((p,i)=>{if(i)c.append(" / ");c.append(el("a",{textContent:p,onclick:()=>load("/"+parts.slice(0,i+1).join("/"))}))});
- c.title=cwd;$("path").value=pretty(cwd);document.title=(cwd.split("/").pop()||"/")+" — FileTriage"}
+function crumbs(){const c=$("crumbs");c.replaceChildren();
+ ancestors(cwd).forEach(([label,p],i)=>{if(i)c.append(" › ");c.append(el("a",{textContent:label,title:p,onclick:()=>load(p)}))});
+ c.title=cwd;$("path").value=pretty(cwd);document.title=baseName(cwd)+" — FileTriage"}
 async function fetchDir(p){const r=await api("/api/list",{p});if(r.error)return r;r.items.forEach(i=>i.path=joinP(r.path,i.name));return r}
 // open a folder as the new top-level view (double-click / Enter / path box / Home)
 async function load(p,keep){if(editing&&!keep){if(busy())return;closeEditor(true)}
@@ -30,18 +26,18 @@ async function refresh(){await load(cwd,true);
  for(const p of [...open]){const r=await fetchDir(p);if(r.error){open.delete(p);kids.delete(p)}else kids.set(p,r.items)}
  render()}
 async function toggle(i,want){const isOpen=open.has(i.path);if(want===isOpen)return;
- if(isOpen){open.delete(i.path);if(sel&&sel.startsWith(i.path+"/")){const it=findRow(i.path);if(it)select(it.i)}render();return}
+ if(isOpen){open.delete(i.path);if(sel&&isInside(sel,i.path)){const it=findRow(i.path);if(it)select(it.i)}render();return}
  const r=await fetchDir(i.path);if(r.error)return toast(r.error);kids.set(i.path,r.items);open.add(i.path);render()}
 // flattened tree in display order: [{i, depth}]
 function rows(){const f=$("filter").value.toLowerCase(),h=$("hidden").checked,out=[];
- const walk=(list,depth)=>{for(const i of list){if(!h&&i.name.startsWith("."))continue;
+ const walk=(list,depth)=>{for(const i of list){if(!h&&i.hidden)continue;
   const start=out.length;out.push({i,depth});let child=0;
   if(i.dir&&open.has(i.path)){walk(kids.get(i.path)||[],depth+1);child=out.length-start-1}
   if(f&&!i.name.toLowerCase().includes(f)&&child===0)out.length=start}};  // keep a folder if a child matches
  walk(items,0);return out}
 const findRow=p=>rows().find(r=>r.i.path===p);
 function render(){const ul=$("list");ul.replaceChildren();
- if(cwd!=="/"){const up=el("li",{className:sel===UP?"sel":"",title:"Parent folder: "+pretty(parentOf(cwd)),onclick:()=>goUp()},[el("span",{className:"tw"}),el("span",{textContent:"⬆"}),el("span",{className:"n",textContent:".."})]);
+ if(parentOf(cwd)!==null){const up=el("li",{className:sel===UP?"sel":"",title:"Parent folder: "+pretty(parentOf(cwd)),onclick:()=>goUp()},[el("span",{className:"tw"}),el("span",{textContent:"⬆"}),el("span",{className:"n",textContent:".."})]);
   if(sel===UP)requestAnimationFrame(()=>up.scrollIntoView({block:"nearest"}));ul.append(up)}
  rows().forEach(({i,depth})=>{const isOpen=open.has(i.path);
   const tw=el("span",{className:"tw"+(i.dir?" on":""),textContent:i.dir?(isOpen?"▾":"▸"):"",title:i.dir?(isOpen?"Collapse":"Expand"):""});
@@ -103,7 +99,7 @@ function openEditor(i,r){
 function closeEditor(silent){const path=editing&&editing.path;editing=null;$("btnRename").disabled=$("btnDelete").disabled=false;if(!silent)focusList();
  if(silent)return;refresh().then(()=>{const it=findRow(path);it?select(it.i):clearSel()})}
 // keep expanded folders / selection pointing at the right place after a rename
-function remap(oldP,newP){const fix=p=>p===oldP?newP:p.startsWith(oldP+"/")?newP+p.slice(oldP.length):p;
+function remap(oldP,newP){const fix=p=>p===oldP?newP:isInside(p,oldP)?newP+p.slice(oldP.length):p;
  for(const p of [...open]){open.delete(p);open.add(fix(p))}for(const [p,v] of [...kids]){kids.delete(p);kids.set(fix(p),v)}if(sel)sel=fix(sel)}
 $("btnRename").onclick=()=>{if(!sel)return;const t=$("title"),old=sel,oldName=baseName(old);const inp=el("input",{id:"rename",value:oldName});t.replaceChildren(inp);inp.focus();
  const dot=oldName.lastIndexOf(".");inp.setSelectionRange(0,dot>0?dot:oldName.length);let done=false;
@@ -116,20 +112,20 @@ $("btnDelete").onclick=async()=>{if(!sel)return;const b=$("btnDelete");
  if(b.dataset.confirm!==sel){b.dataset.confirm=sel;b.textContent="Click again to delete";b._t=setTimeout(()=>{b.dataset.confirm="";b.textContent="Delete"},3000);return}
  b.dataset.confirm="";b.textContent="Delete";const path=sel,v=rows(),idx=v.findIndex(r=>r.i.path===path),r=await post("/api/delete",{p:path});
  if(r.error)return toast(r.error);
- updateBadge();if(r.uri){lastDel={uri:r.uri,path,at:Date.now()};actionToast("Moved \""+baseName(path)+"\" to Trash","Undo  (Ctrl+Z)",()=>undoDelete(),UNDO_MS)}
+ updateBadge();if(r.id){lastDel={id:r.id,path,at:Date.now()};actionToast("Moved \""+baseName(path)+"\" to Trash","Undo  (Ctrl+Z)",()=>undoDelete(),UNDO_MS)}
  else toast("Deleted \""+baseName(path)+"\"");
  open.delete(path);focusList();await refresh();const nv=rows();const next=nv[Math.min(idx,nv.length-1)];next?select(next.i):clearSel()};
 $("filter").oninput=render;
 // ----- Undo delete -----
-const UNDO_MS=10000;let lastDel=null;  // {uri,path,at}: Undo / Ctrl+Z only work for 10 s after a delete
+const UNDO_MS=10000;let lastDel=null;  // {id,path,at}: Undo / Ctrl+Z only work for 10 s after a delete
 function actionToast(msg,label,fn,ms=8000){const a=$("atoast");a.firstChild.textContent=msg;const b=a.lastChild;b.textContent=label;
  b.onclick=()=>{a.hidden=true;fn()};a.hidden=false;clearTimeout(a._h);a._h=setTimeout(()=>a.hidden=true,ms)}
-async function restoreUri(uri){const r=await post("/api/restore",{uri});if(r.error){toast(r.error);return null}
- if(lastDel&&lastDel.uri===uri)lastDel=null;updateBadge();return r.path}
+async function restoreId(id){const r=await post("/api/restore",{id});if(r.error){toast(r.error);return null}
+ if(lastDel&&lastDel.id===id)lastDel=null;updateBadge();return r.path}
 async function showPath(p){await load(parentOf(p));const it=findRow(p);if(it)select(it.i);focusList()}
 async function undoDelete(){const u=lastDel;
  if(!u||Date.now()-u.at>UNDO_MS){lastDel=null;return toast("Undo is only available for 10 seconds — use 🗑 next to the filter to restore older deletions")}
- const p=await restoreUri(u.uri);if(!p)return;$("atoast").hidden=true;
+ const p=await restoreId(u.id);if(!p)return;$("atoast").hidden=true;
  toast("Restored \""+baseName(p)+"\"");
  if(parentOf(p)===cwd||open.has(parentOf(p))){await refresh();const it=findRow(p);if(it)select(it.i);focusList()}else showPath(p)}
 // ----- 🗑 Deleted from this app -----
@@ -142,14 +138,14 @@ async function openDeleted(focusIdx){const r=await api("/api/deleted",{});if(r.e
   const act=ok?el("button",{className:"primary",textContent:"↩ Restore",title:"Restore to "+x.orig,onclick:()=>restoreFromPanel(x)})
    :el("span",{className:"st",textContent:{restored:"Restored "+(x.restored?fullDate(x.restored):""),gone:"No longer in Trash",permanent:"Deleted permanently"}[x.status]});
   L.append(el("div",{className:"drow"+(ok?"":" done"),title:x.orig},[el("span",{textContent:x.dir?"📁":"📄"}),el("span",{className:"dn",textContent:x.name}),act,
-   el("span",{className:"df",textContent:"from "+pretty(parentOf(x.orig)||"/")}),el("span",{className:"dt",textContent:"🕒 Deleted "+fullDate(x.deleted)})]))});
+   el("span",{className:"df",textContent:"from "+pretty(parentOf(x.orig)||SEP)}),el("span",{className:"dt",textContent:"🕒 Deleted "+fullDate(x.deleted)})]))});
  const P=$("delpanel"),b=$("btnDeleted").getBoundingClientRect();P.style.left=Math.max(10,b.left)+"px";P.style.top=(b.bottom+6)+"px";P.hidden=false;
  const btns=[...L.querySelectorAll("button")];(btns[Math.min(focusIdx||0,btns.length-1)]||$("delClose")).focus();
  $("btnDeleted").querySelector(".badge").textContent=r.items.filter(x=>x.status==="trash").length||""}
 function closeDeleted(){if($("delpanel").hidden)return;$("delpanel").hidden=true;focusList()}
 async function restoreFromPanel(x){const idx=[...$("dellist").querySelectorAll("button")].findIndex(b=>b.title==="Restore to "+x.orig);
- const p=await restoreUri(x.uri);if(!p)return;
- actionToast("Restored \""+x.name+"\" to "+pretty(parentOf(p)||"/"),"Show it",()=>{closeDeleted();showPath(p)});
+ const p=await restoreId(x.id);if(!p)return;
+ actionToast("Restored \""+x.name+"\" to "+pretty(parentOf(p)||SEP),"Show it",()=>{closeDeleted();showPath(p)});
  await openDeleted(idx);if(parentOf(p)===cwd||open.has(parentOf(p)))refresh()}
 $("btnDeleted").onclick=()=>$("delpanel").hidden?openDeleted():closeDeleted();
 $("delClose").onclick=closeDeleted;
@@ -163,7 +159,7 @@ function goUp(){const p=parentOf(cwd);if(!p)return;const from=cwd;
  load(p).then(()=>{const it=findRow(from);if(it&&cwd===p)select(it.i);focusList()})}  // land on the folder we came from
 $("btnHome").onclick=()=>load(HOME);
 $("hidden").onchange=render;
-$("path").onkeydown=e=>{if(e.key==="Enter"){const v=$("path").value.trim();load(v.startsWith("~")?HOME+v.slice(1):v).then(()=>$("path").blur())}
+$("path").onkeydown=e=>{if(e.key==="Enter"){const v=$("path").value.trim();load(expand(v)).then(()=>$("path").blur())}
  if(e.key==="Escape"){$("path").value=pretty(cwd);$("path").blur()}};
 function focusList(){wantPreview=false;$("list").focus({preventScroll:true})}
 // Chrome's PDF viewer (and pages with autofocus) grab keyboard focus when they load.
@@ -200,7 +196,7 @@ document.addEventListener("keydown",e=>{if(["INPUT","VIDEO","AUDIO","TEXTAREA"].
   if(e.key==="Enter"){e.preventDefault();goUp()}}
  else{
  if(e.key==="ArrowDown"){e.preventDefault();const n=k<0?v[0]:v[k+1];if(n)select(n.i)}
- if(e.key==="ArrowUp"){e.preventDefault();if(k===0&&cwd!=="/")selectUp();else{const n=k<0?v[v.length-1]:v[k-1];if(n)select(n.i)}}}
+ if(e.key==="ArrowUp"){e.preventDefault();if(k===0&&parentOf(cwd)!==null)selectUp();else{const n=k<0?v[v.length-1]:v[k-1];if(n)select(n.i)}}}
  if(e.key==="Backspace"){e.preventDefault();goUp()}
  if(!cur)return;
  if(e.key==="ArrowRight"){e.preventDefault();

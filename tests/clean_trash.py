@@ -1,13 +1,25 @@
-# Remove from the Trash only items whose original path is inside the given test folder.
-# Usage: clean_trash.py FOLDER
-import sys, gi
-gi.require_version("Gio", "2.0")
-from gi.repository import Gio
-prefix = sys.argv[1].rstrip("/") + "/"
-root = Gio.File.new_for_uri("trash:///")
+# Remove from the Trash / Recycle Bin the items that the tests deleted.
+# It reads the test run's own deleted-items log and only touches items whose
+# original path was inside the given test folder.
+# Usage: clean_trash.py STATE_DIR TEST_FOLDER
+import json, os, shutil, sys
+
+state, folder = sys.argv[1], os.path.join(os.path.abspath(sys.argv[2]), "")
+try:
+    entries = json.load(open(os.path.join(state, "deleted.json"), encoding="utf-8"))
+except (OSError, ValueError):
+    entries = []
 n = 0
-for info in root.enumerate_children("standard::name,trash::orig-path", Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, None):
-    orig = info.get_attribute_byte_string("trash::orig-path") or ""
-    if orig.startswith(prefix):
-        f = root.get_child(info.get_name()); print("  removing test item:", orig); f.delete(None); n += 1
+for e in entries:
+    rec = e.get("trash") or {}
+    if not e.get("orig", "").startswith(folder):
+        continue
+    for key in ("file", "r", "info", "i"):  # the item itself, then its metadata file
+        p = rec.get(key)
+        if p and os.path.lexists(p):
+            if os.path.isdir(p) and not os.path.islink(p):
+                shutil.rmtree(p)
+            else:
+                os.remove(p)
+            n += key in ("file", "r")
 print(f"cleaned {n} test item(s) from Trash")

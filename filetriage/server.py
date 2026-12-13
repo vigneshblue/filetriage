@@ -3,14 +3,17 @@
 Runs on 127.0.0.1 only. API calls need a random per-run token.
 Deleted files go to the system Trash so they can be restored.
 """
-import json, mimetypes, os, secrets, shutil, subprocess, sys, threading, time, webbrowser
+import hashlib, json, mimetypes, os, secrets, shutil, stat, string, sys, threading, time, uuid, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
+
+from filetriage import trash as trashbin
 
 HOME = os.path.expanduser("~")
 START = HOME  # folder shown first; set by main()
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
-UI_FILES = {"/ui/app.js": "application/javascript; charset=utf-8", "/ui/app.css": "text/css; charset=utf-8"}
+UI_FILES = {"/ui/app.js": "application/javascript; charset=utf-8", "/ui/paths.js": "application/javascript; charset=utf-8",
+            "/ui/app.css": "text/css; charset=utf-8"}
 TOKEN = secrets.token_urlsafe(24)
 MAX_TEXT = 2 * 1024 * 1024  # 2 MB preview limit
 for _ext, _type in {".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mkv": "video/x-matroska",
@@ -21,18 +24,59 @@ for _ext, _type in {".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/we
     mimetypes.add_type(_type, _ext)
 
 
+WIN = os.name == "nt"
+DRIVES = "::drives"  # Windows only: the "This PC" view listing all drives
+
+
 def safe(path):
     """Absolute, normalised path. Symlinks are NOT resolved, so deleting/renaming a
     link affects the link itself, never its target."""
     path = os.path.expanduser((path or "").strip())
-    if not os.path.isabs(path):
-        raise ValueError("Please give a full path, e.g. /home/you/Documents or ~/Documents")
+    if path == DRIVES and WIN:
+        return DRIVES
+    if WIN and len(path) == 2 and path[1] == ":":
+        path += "\\"
+    if not os.path.isabs(path) or (WIN and not os.path.splitdrive(path)[0]):
+        raise ValueError("Please give a full path, e.g. " + ("C:\\Users\\you\\Documents" if WIN else "/home/you/Documents") + " or ~/Documents")
     return os.path.normpath(path)
 
 
 def protected(p):
-    # never rename/delete "/", top-level system folders like /usr or /home, or the home folder itself
-    return p == "/" or os.path.dirname(p) == "/" or p == HOME
+    """Never rename/delete a drive or filesystem root, a top-level system folder
+    (/usr, /home, C:\\Windows, C:\\Users, /Applications ...) or the home folder itself."""
+    if p == DRIVES:
+        return True
+    parent = os.path.dirname(p)
+    return p == parent or os.path.dirname(parent) == parent or os.path.normcase(p) == os.path.normcase(HOME)
+
+
+BAD_NAME_CHARS = set('<>:"/\\|?*') if WIN else {"/"}
+WIN_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+
+
+def valid_name(n):
+    if not n or n in (".", "..") or any(c in BAD_NAME_CHARS for c in n) or "\0" in n:
+        return False
+    if WIN and (n[-1] in ". " or n.split(".")[0].upper() in WIN_RESERVED):
+        return False
+    return True
+
+
+def is_hidden(path, name, st):
+    if name.startswith("."):
+        return True
+    if WIN:
+        return bool(getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_HIDDEN)
+    return bool(getattr(st, "st_flags", 0) & getattr(stat, "UF_HIDDEN", 0))  # macOS "hidden" flag
+
+
+def list_drives():
+    out = []
+    for letter in string.ascii_uppercase:
+        root = letter + ":\\"
+        if os.path.exists(root):
+            out.append({"name": root, "dir": True, "size": 0, "mtime": 0, "hidden": False})
+    return out
 
 
 def is_text(path):
@@ -47,43 +91,20 @@ def is_text(path):
         return e.start > len(chunk) - 4  # cut mid-character at chunk end
 
 
-def trash_items():
-    """Everything in the system Trash (all drives), newest first."""
-    import gi
-    gi.require_version("Gio", "2.0")
-    from gi.repository import Gio
-    root = Gio.File.new_for_uri("trash:///")
-    attrs = "standard::name,standard::display-name,standard::type,standard::size,trash::orig-path,trash::deletion-date"
-    out = []
-    for info in root.enumerate_children(attrs, Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, None):
-        orig = info.get_attribute_byte_string("trash::orig-path") or ""
-        out.append({"uri": root.get_child(info.get_name()).get_uri(), "name": info.get_display_name(),
-                    "orig": orig, "deleted": info.get_attribute_string("trash::deletion-date") or "",
-                    "dir": info.get_file_type() == Gio.FileType.DIRECTORY, "size": info.get_size()})
-    out.sort(key=lambda i: i["deleted"], reverse=True)
-    return out
-
-
-def restore(uri):
-    if not uri.startswith("trash:///"):
-        raise ValueError("Not a Trash item")
-    item = next((i for i in trash_items() if i["uri"] == uri), None)
-    if not item:
-        raise FileNotFoundError("That item is no longer in the Trash")
-    if os.path.lexists(item["orig"]):
-        raise FileExistsError(f"Can't restore: '{os.path.basename(item['orig'])}' already exists in "
-                              f"{os.path.dirname(item['orig'])}. Rename or move that one first.")
-    r = subprocess.run(["gio", "trash", "--restore", uri], capture_output=True, text=True)
-    if r.returncode != 0:
-        raise RuntimeError(r.stderr.strip() or "Restore failed")
-    log_mark_restored(uri, item["orig"])
-    return item["orig"]
-
-
 # ----- log of items deleted from this app (survives restarts) -----
-STATE_DIR = os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state")
-LOG_FILE = os.path.join(STATE_DIR, "filetriage", "deleted.json")
-OLD_LOG_FILE = os.path.join(STATE_DIR, "desktop-browser", "deleted.json")  # before the rename to FileTriage
+def _state_dir():
+    if os.environ.get("FILETRIAGE_STATE_DIR"):  # override (used by the tests)
+        return os.environ["FILETRIAGE_STATE_DIR"]
+    if WIN:
+        return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "FileTriage")
+    if sys.platform == "darwin":
+        return os.path.join(HOME, "Library", "Application Support", "FileTriage")
+    return os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"), "filetriage")
+
+
+LOG_FILE = os.path.join(_state_dir(), "deleted.json")
+OLD_LOG_FILE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"),
+                            "desktop-browser", "deleted.json")  # Linux, before the rename to FileTriage
 LOG_LOCK = threading.Lock()
 
 
@@ -92,16 +113,22 @@ def log_read():
         os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
         shutil.copy2(OLD_LOG_FILE, LOG_FILE)
     try:
-        with open(LOG_FILE) as f:
-            return json.load(f)
+        with open(LOG_FILE, encoding="utf-8") as f:
+            entries = json.load(f)
     except (OSError, ValueError):
         return []
+    for e in entries:  # entries written by older versions (which used `gio trash`)
+        if "id" not in e:  # stable id derived from the entry itself
+            e["id"] = hashlib.sha1(json.dumps([e.get("orig"), e.get("deleted"), e.get("uri")]).encode()).hexdigest()[:32]
+        if "trash" not in e and str(e.get("uri") or "").startswith("trash:///"):
+            e["trash"] = trashbin.record_from_gio_uri(e["uri"])
+    return entries
 
 
 def log_write(entries):
     os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
     tmp = LOG_FILE + ".tmp"
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(entries[:500], f, indent=1)
     os.replace(tmp, LOG_FILE)
 
@@ -113,41 +140,47 @@ def log_add(entry):
         log_write(entries)
 
 
-def log_mark_restored(uri, orig):
+def log_find(entry_id):
+    return next((e for e in log_read() if e["id"] == entry_id), None)
+
+
+def log_mark_restored(entry_id):
     with LOG_LOCK:
         entries = log_read()
         for e in entries:
-            if e.get("uri") == uri and e.get("orig") == orig and not e.get("restored"):
+            if e["id"] == entry_id:
                 e["restored"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-                break
         log_write(entries)
 
 
 def log_list():
-    """Logged deletions, newest first, each with a status: trash / restored / gone / permanent."""
-    in_trash = {(t["uri"], t["orig"]) for t in trash_items()}
+    """Logged deletions, newest first, each with a status: trash / restored / gone."""
     out = []
     for e in log_read():
-        if e.get("restored"):
-            status = "restored"
-        elif not e.get("uri"):
-            status = "permanent"
-        elif (e["uri"], e["orig"]) in in_trash:
-            status = "trash"
-        else:
-            status = "gone"  # emptied from the Trash, or restored outside this app
-        out.append({**e, "status": status})
+        status = "restored" if e.get("restored") else "trash" if trashbin.in_trash(e.get("trash")) else "gone"
+        out.append({k: v for k, v in e.items() if k not in ("trash", "uri")} | {"status": status})
     return out
 
 
-def trash(path):
-    if shutil.which("gio") and subprocess.run(["gio", "trash", path]).returncode == 0:
-        return "trash"
-    if os.path.isdir(path) and not os.path.islink(path):
-        shutil.rmtree(path)
-    else:
-        os.remove(path)
-    return "deleted"
+def delete(p):
+    """Move to the system Trash and log it. Raises (and deletes nothing) if that isn't possible."""
+    is_dir, size = os.path.isdir(p) and not os.path.islink(p), os.lstat(p).st_size
+    record = trashbin.move_to_trash(p)
+    entry = {"id": uuid.uuid4().hex, "orig": p, "name": os.path.basename(p), "dir": is_dir, "size": size,
+             "deleted": time.strftime("%Y-%m-%dT%H:%M:%S"), "trash": record}
+    log_add(entry)
+    return entry["id"]
+
+
+def restore(entry_id):
+    e = log_find(entry_id)
+    if not e:
+        raise ValueError("Unknown item")
+    if e.get("restored"):
+        raise ValueError("Already restored")
+    trashbin.restore(e.get("trash"), e["orig"])
+    log_mark_restored(entry_id)
+    return e["orig"]
 
 
 class H(BaseHTTPRequestHandler):
@@ -237,6 +270,8 @@ class H(BaseHTTPRequestHandler):
             rel = q.get("p", [""])[0]
             p = safe(rel)
             if u.path == "/api/list":
+                if p == DRIVES:
+                    return self.send(200, {"path": DRIVES, "items": list_drives()})
                 if not os.path.isdir(p):
                     raise NotADirectoryError(f"Not a folder: {p}")
                 items = []
@@ -245,8 +280,12 @@ class H(BaseHTTPRequestHandler):
                     try:
                         st = os.stat(fp)
                     except OSError:
-                        continue
-                    items.append({"name": name, "dir": os.path.isdir(fp), "size": st.st_size, "mtime": st.st_mtime})
+                        try:
+                            st = os.lstat(fp)  # e.g. a broken link: still show it so it can be deleted
+                        except OSError:
+                            continue
+                    items.append({"name": name, "dir": stat.S_ISDIR(st.st_mode), "size": st.st_size,
+                                  "mtime": st.st_mtime, "hidden": is_hidden(fp, name, st)})
                 items.sort(key=lambda i: (not i["dir"], i["name"].lower()))
                 return self.send(200, {"path": p, "items": items})
             if u.path == "/api/preview":
@@ -278,7 +317,7 @@ class H(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             if u.path == "/api/restore":
-                return self.send(200, {"ok": True, "path": restore(body["uri"])})
+                return self.send(200, {"ok": True, "path": restore(body["id"])})
             p = safe(body["p"])
             if protected(p) and u.path in ("/api/delete", "/api/rename"):
                 raise PermissionError(f"Refusing to rename or delete {p}")
@@ -304,17 +343,11 @@ class H(BaseHTTPRequestHandler):
                 st = os.stat(p)
                 return self.send(200, {"ok": True, "mtime": str(st.st_mtime_ns), "size": st.st_size})
             if u.path == "/api/delete":
-                is_dir, size = os.path.isdir(p) and not os.path.islink(p), os.lstat(p).st_size
-                how = trash(p)
-                # find the Trash entry we just made (newest one from this path), for Undo and the log
-                item = next((i for i in trash_items() if i["orig"] == p), None) if how == "trash" else None
-                log_add({"uri": item and item["uri"], "orig": p, "name": os.path.basename(p), "dir": is_dir, "size": size,
-                         "deleted": (item and item["deleted"]) or time.strftime("%Y-%m-%dT%H:%M:%S")})
-                return self.send(200, {"ok": True, "how": how, "uri": item and item["uri"]})
+                return self.send(200, {"ok": True, "how": "trash", "id": delete(p)})
             if u.path == "/api/rename":
                 new = body["name"].strip()
-                if not new or "/" in new or new in (".", ".."):
-                    raise ValueError("Invalid name")
+                if not valid_name(new):
+                    raise ValueError("Invalid name" + (' (these characters aren\'t allowed: < > : " / \\ | ? *)' if WIN else ""))
                 dest = os.path.join(os.path.dirname(p), new)
                 if os.path.exists(dest):
                     raise FileExistsError(f"'{new}' already exists")

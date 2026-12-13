@@ -12,7 +12,7 @@ def check(name, cond, detail=""):
     results.append((bool(cond), name, detail))
 
 
-env = dict(os.environ, PORT=PORT, NO_BROWSER="1", XDG_STATE_HOME=STATE)
+env = dict(os.environ, PORT=PORT, NO_BROWSER="1", FILETRIAGE_STATE_DIR=STATE)
 srv = subprocess.Popen([sys.executable, "-m", "filetriage", FX], cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True)
 url = ""
 while "Open:" not in url:
@@ -64,7 +64,8 @@ try:
     code, _, r = get("/api/list", p=FX)
     names = [i["name"] for i in r["items"]]
     check("list: folders first, then files A-Z", names[:2] == ["Alpha", "Beta"] and names.index("big.txt") < names.index("note.txt"), names[:5])
-    check("list: includes hidden files (page hides them)", ".hidden.txt" in names)
+    check("list: includes hidden files, flagged hidden (page hides them)",
+          next(i for i in r["items"] if i["name"] == ".hidden.txt")["hidden"] and not next(i for i in r["items"] if i["name"] == "note.txt")["hidden"])
     check("list: ~ is expanded", get("/api/list", p="~")[2].get("path") == os.path.expanduser("~"))
     check("list: relative path refused", "error" in get("/api/list", p="Desktop")[2])
     check("list: a file is not a folder", "Not a folder" in get("/api/list", p=FX + "/note.txt")[2].get("error", ""))
@@ -115,19 +116,20 @@ try:
     code, r = post("/api/delete", {"p": f"{FX}/link.txt"})
     check("delete symlink: only the link goes, target stays", r.get("ok") and not os.path.lexists(f"{FX}/link.txt") and os.path.exists(f"{FX}/note.txt"))
     code, r = post("/api/delete", {"p": f"{FX}/fb-test-del1.txt"})
-    check("delete: moved to Trash with an id for Undo", r.get("how") == "trash" and r.get("uri", "").startswith("trash:///"))
+    check("delete: moved to Trash with an id for Undo", r.get("how") == "trash" and len(r.get("id", "")) == 32)
     log = get("/api/deleted")[2]["items"]
     check("log: newest deletion listed first with date/time", log[0]["name"] == "fb-test-del1.txt" and re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", log[0]["deleted"]))
     check("log: status 'trash' while restorable", log[0]["status"] == "trash")
-    uri = r["uri"]
+    del_id = r["id"]
     open(f"{FX}/fb-test-del1.txt", "w").write("new file, same name")
-    check("restore: refuses when the name is taken again", "already exists" in post("/api/restore", {"uri": uri})[1].get("error", ""))
+    check("restore: refuses when the name is taken again", "already exists" in post("/api/restore", {"id": del_id})[1].get("error", ""))
     os.remove(f"{FX}/fb-test-del1.txt")
-    code, r = post("/api/restore", {"uri": uri})
+    code, r = post("/api/restore", {"id": del_id})
     check("restore: ok, back in place", r.get("ok") and open(f"{FX}/fb-test-del1.txt").read() == "delete me 1\n")
     log = get("/api/deleted")[2]["items"]
     check("log: marked restored with time", log[0]["status"] == "restored" and log[0].get("restored"))
-    check("restore: refuses non-trash ids", "Not a Trash" in post("/api/restore", {"uri": "file:///etc/passwd"})[1].get("error", ""))
+    check("restore: refuses unknown ids", "Unknown" in post("/api/restore", {"id": "nope"})[1].get("error", ""))
+    check("restore: refuses restoring twice", "Already" in post("/api/restore", {"id": del_id})[1].get("error", ""))
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:  # old "desktop-browser" log is carried over once
         old = os.path.join(tmp, "desktop-browser", "deleted.json"); os.makedirs(os.path.dirname(old))
@@ -138,7 +140,36 @@ try:
             check("old deleted-items history carried over after rename", mod.log_read()[0]["name"] == "kept-from-before.txt" and os.path.exists(mod.LOG_FILE))
         finally:
             mod.LOG_FILE, mod.OLD_LOG_FILE = saved
-    check("log file written to state dir", os.path.exists(os.path.join(STATE, "filetriage", "deleted.json")))
+    check("log file written to state dir", os.path.exists(os.path.join(STATE, "deleted.json")))
+
+    # ---------- names, protection, trash format (pure functions / this OS's trash) ----------
+    check("valid names", all(mod.valid_name(n) for n in ["a.txt", "My File (2).pdf", ".env"]) and
+          not any(mod.valid_name(n) for n in ["", ".", "..", "a/b"]))
+    if sys.platform.startswith("linux"):
+        from filetriage import trash as tb
+        open(f"{FX}/fb-test-fmt.txt", "w").write("x")
+        rec = tb.move_to_trash(f"{FX}/fb-test-fmt.txt")
+        info = open(rec["info"]).read()
+        check("Linux Trash: standard .trashinfo written (visible to the Files app)",
+              info.startswith("[Trash Info]\nPath=") and "DeletionDate=" in info and FX.replace(" ", "%20") in info and tb.in_trash(rec))
+        rec2 = tb.move_to_trash(open(f"{FX}/fb-test-fmt.txt", "w").close() or f"{FX}/fb-test-fmt.txt")
+        check("Linux Trash: same name twice gets a unique slot", rec2["file"] != rec["file"] and tb.in_trash(rec) and tb.in_trash(rec2))
+        try:
+            import subprocess as sp
+            listed = sp.run(["gio", "list", "-a", "trash::orig-path", "trash:///"], capture_output=True, text=True).stdout
+            check("Linux Trash: system Trash (gio) sees our items", f"{FX}/fb-test-fmt.txt" in listed)
+        except FileNotFoundError:
+            pass
+        tb.restore(rec2, f"{FX}/fb-test-fmt.txt")
+        check("Linux Trash: restore puts it back and removes the .trashinfo", os.path.exists(f"{FX}/fb-test-fmt.txt") and not os.path.exists(rec2["info"]))
+        try:
+            tb.restore(rec, f"{FX}/fb-test-fmt.txt"); clash = False
+        except tb.TrashError as e:
+            clash = "already exists" in str(e)
+        check("Linux Trash: restore refuses to overwrite", clash)
+        os.remove(rec["file"]); os.remove(rec["info"]); os.remove(f"{FX}/fb-test-fmt.txt")
+        old = tb.record_from_gio_uri("trash:///my%20file.txt")
+        check("old gio entries map to the home Trash", old["file"].endswith("/Trash/files/my file.txt") and old["info"].endswith("/Trash/info/my file.txt.trashinfo"))
 finally:
     srv.terminate()
 

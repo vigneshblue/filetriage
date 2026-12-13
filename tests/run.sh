@@ -18,8 +18,6 @@ WHAT=${1:-all}
 CHROME=$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)
 missing=()
 [ -n "$CHROME" ] || missing+=("google-chrome or chromium")
-command -v gio >/dev/null || missing+=("gio")
-python3 -c 'import gi; gi.require_version("Gio", "2.0")' 2>/dev/null || missing+=("python3-gi")
 if [ "$WHAT" != api ]; then
   node -e 'process.exit(typeof WebSocket === "function" ? 0 : 1)' 2>/dev/null || missing+=("node 22+")
 fi
@@ -33,7 +31,7 @@ cleanup() {
   [ -n "$SRV" ] && kill "$SRV" 2>/dev/null
   [ -n "$CH" ] && kill "$CH" 2>/dev/null
   wait 2>/dev/null
-  python3 -I "$HERE/clean_trash.py" "$FX" | tail -1
+  python3 -I "$HERE/clean_trash.py" "$STATE" "$FX" | tail -1
   rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -44,15 +42,16 @@ status=0
 if [ "$WHAT" = all ] || [ "$WHAT" = api ]; then
   echo "== Server (API) tests"
   "$HERE/make_fixture.sh" "$FX"
+  node "$HERE/paths_test.mjs" || status=1
   python3 "$HERE/api_test.py" "$ROOT" "$FX" "$STATE" "$(free_port)" || status=1
-  python3 -I "$HERE/clean_trash.py" "$FX" >/dev/null
+  python3 -I "$HERE/clean_trash.py" "$STATE" "$FX" >/dev/null
 fi
 
 if [ "$WHAT" = all ] || [ "$WHAT" = ui ]; then
   echo "== Browser (UI) tests"
   "$HERE/make_fixture.sh" "$FX"; rm -rf "$STATE"
   PORT=$(free_port); DEVTOOLS=$(free_port)
-  (cd "$ROOT" && XDG_STATE_HOME="$STATE" PORT=$PORT NO_BROWSER=1 exec python3 -m filetriage "$FX") > "$WORK/server.log" 2>&1 & SRV=$!
+  (cd "$ROOT" && FILETRIAGE_STATE_DIR="$STATE" PORT=$PORT NO_BROWSER=1 exec python3 -m filetriage "$FX") > "$WORK/server.log" 2>&1 & SRV=$!
   "$CHROME" --headless=new --remote-debugging-port="$DEVTOOLS" --user-data-dir="$WORK/chrome" \
     --no-first-run --window-size=1400,900 about:blank > /dev/null 2>&1 & CH=$!
   for _ in $(seq 1 50); do   # wait for both to be ready

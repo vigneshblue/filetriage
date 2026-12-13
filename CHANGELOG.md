@@ -3,6 +3,24 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-13 23:49:46 (+08:00:48) — Windows and macOS support: paths, hidden files, Trash/Recycle Bin
+
+Request: Make FileTriage work on Windows and macOS (stage 2 of 5).
+
+- New filetriage/trash.py: Trash with restore on every system, no external tools
+  - Linux: standard freedesktop Trash format (items still show in the Files app's Trash), per-drive Trash folders
+  - Windows: Recycle Bin (restore via its $I/$R files); asks instead of silently destroying files that can't be recycled
+  - macOS: Trash via NSFileManager; restore moves the item back
+  - Never deletes permanently: if something can't go to the Trash, the delete is refused with a message
+- Paths work for both "/home/you" and "C:\Users\you" styles (new ui/paths.js); Windows gets a "This PC" drive list
+- Hidden files: dot-files, plus Windows "hidden" attribute and macOS hidden flag
+- Rename refuses names Windows can't use; protection covers drive roots and top-level system folders on every OS
+- Deleted-items log lives in the usual place per OS (Linux ~/.local/state/filetriage,
+  macOS ~/Library/Application Support/FileTriage, Windows %LOCALAPPDATA%\FileTriage); old entries carried over
+- Undo/restore now use the app's own ids instead of gio trash:// links
+- Tests: new paths_test.mjs (22), API 56, UI 86, all passing on Linux.
+  Windows and macOS code is not yet tested on those systems (stage 5 adds CI runs there)
+
 ## 2026-12-13 23:44:53 (+07:55:55) — Rename to FileTriage and split into a package
 
 Request: Name the app FileTriage and prepare it for distribution (stage 1 of 5: rename and restructure).
