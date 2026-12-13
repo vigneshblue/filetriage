@@ -197,8 +197,17 @@ def _win_parse_i(path):
     return orig, filetime
 
 
+def _win_long_path(path):
+    """Full long form of a path (C:\\Users\\RUNNER~1 -> C:\\Users\\runneradmin): the Recycle Bin stores long names."""
+    import ctypes
+    buf = ctypes.create_unicode_buffer(32768)
+    n = ctypes.windll.kernel32.GetLongPathNameW(path, buf, len(buf))
+    return buf.value if 0 < n < len(buf) else path
+
+
 def _win_find(path):
-    """Newest $I/$R pair in this drive's Recycle Bin whose original path is `path`."""
+    """Newest $I/$R pair in this drive's Recycle Bin whose original path is `path` (a long path)."""
+    want = os.path.normcase(os.path.normpath(path))
     drive = os.path.splitdrive(path)[0]
     root = drive + "\\$Recycle.Bin"
     best = None
@@ -219,7 +228,7 @@ def _win_find(path):
                 orig, ft = _win_parse_i(os.path.join(d, n))
             except OSError:
                 continue
-            if orig and orig.lower() == path.lower() and (best is None or ft > best[0]):
+            if orig and os.path.normcase(os.path.normpath(orig)) == want and (best is None or ft > best[0]):
                 best = (ft, os.path.join(d, n), os.path.join(d, "$R" + n[2:]))
     return None if best is None else {"os": "win", "i": best[1], "r": best[2]}
 
@@ -237,10 +246,11 @@ def _win_move(path):
     op = SHFILEOPSTRUCTW(wFunc=FO_DELETE, pFrom=path + "\0",  # double-NUL terminated list
                          # WANTNUKEWARNING: if Windows can't recycle it (e.g. too big), it asks instead of silently destroying it
                          fFlags=FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING)
+    long_path = _win_long_path(path)  # must be worked out before the file is gone
     rc = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
     if rc != 0 or op.fAnyOperationsAborted:
         raise TrashError(f"Windows could not move it to the Recycle Bin (code {rc}). Is it open in another program?")
-    rec = _win_find(path)
+    rec = _win_find(long_path)
     return rec or {"os": "win", "i": None, "r": None}  # recycled, but we couldn't locate it to offer Undo
 
 

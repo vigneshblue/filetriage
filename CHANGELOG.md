@@ -3,6 +3,16 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-14 00:21:54 (+08:32:56) — Fix Windows restore with short (8.3) paths; portable test checks
+
+Request: Publish on GitHub (fixes from the first test run on Linux, Windows and macOS).
+
+- Fix (Windows): Undo/restore couldn't find a deleted item in the Recycle Bin when its path used short
+  8.3 folder names (e.g. C:\Users\RUNNER~1); paths are now compared in their full long form
+- Tests: the "system Trash sees our items" check is skipped where there is no desktop session (CI);
+  date checks accept any date format (US Chrome writes "Dec 13, 2026")
+- macOS passed on the first run, including moving to and restoring from its Trash
+
 ## 2026-12-14 00:17:10 (+08:28:12) — Remove the app name from the top bar
 
 Request: Remove the "FileTriage" text at the top left, next to Home.
