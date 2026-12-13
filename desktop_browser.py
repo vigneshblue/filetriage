@@ -304,7 +304,7 @@ const busy=()=>{if(editing&&editing.dirty){toast("Unsaved changes — Save or Di
 window.addEventListener("beforeunload",e=>{if(editing&&editing.dirty){e.preventDefault();e.returnValue=""}});
 async function select(i){if(editing){if(busy())return;closeEditor(true)}sel=i.name;$("btnEdit").hidden=true;render();const t=$("title");t.className="";t.replaceChildren(el("span",{className:"fname",textContent:i.name,title:i.name}),el("span",{className:"chip date",title:"Last modified",textContent:"🕒 "+fmtDate(i.mtime)}),el("span",{className:"chip",textContent:i.dir?"folder":fmt(i.size)}));
  $("btnRename").disabled=$("btnDelete").disabled=false;const c=$("content");
- c.className="";if(i.dir){c.replaceChildren(el("div",{className:"empty",textContent:"Folder — double-click it on the left to open."}));return}
+ c.className="";c.scrollTop=0;if(i.dir){c.replaceChildren(el("div",{className:"empty",textContent:"Folder — double-click it on the left to open."}));return}
  const r=await api("/api/preview",{p:join(i.name)});if(sel!==i.name)return;
  const raw="/api/raw?"+new URLSearchParams({t:T,p:join(i.name)});c.className="";
  const pre=()=>el("pre",{textContent:r.text+(r.truncated?"\n\n… (truncated)":"")});

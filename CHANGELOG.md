@@ -3,6 +3,12 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-13 16:16:16 (+00:27:18) — Reset preview scroll when switching files
+
+Request: (found while testing the previous step)
+
+- Each new file's preview starts at the top
+
 ## 2026-12-13 16:15:35 (+00:26:37) — Keyboard switching between list and preview
 
 Request: Need a shortcut to switch from the files list to the preview.
