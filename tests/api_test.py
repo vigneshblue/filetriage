@@ -1,9 +1,10 @@
-"""Server/API regression tests for desktop_browser.py.
-Usage: api_test.py APP FIXTURE STATE_DIR PORT   (normally run via tests/run.sh)"""
-import importlib.util, json, os, re, subprocess, sys, time, urllib.request, urllib.error
+"""Server/API regression tests for FileTriage.
+Usage: api_test.py PROJECT_ROOT FIXTURE STATE_DIR PORT   (normally run via tests/run.sh)"""
+import json, os, re, subprocess, sys, time, urllib.request, urllib.error
 from urllib.parse import urlencode
 
-APP, FX, STATE, PORT = sys.argv[1:5]
+ROOT, FX, STATE, PORT = sys.argv[1:5]
+sys.path.insert(0, ROOT)
 results = []
 
 
@@ -12,7 +13,7 @@ def check(name, cond, detail=""):
 
 
 env = dict(os.environ, PORT=PORT, NO_BROWSER="1", XDG_STATE_HOME=STATE)
-srv = subprocess.Popen([sys.executable, APP, FX], env=env, stdout=subprocess.PIPE, text=True)
+srv = subprocess.Popen([sys.executable, "-m", "filetriage", FX], cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True)
 url = ""
 while "Open:" not in url:
     url = srv.stdout.readline()
@@ -106,8 +107,7 @@ try:
     check("rename: ok", post("/api/rename", {"p": f"{FX}/Beta/b1.txt", "name": "b2.txt"})[1].get("ok") and os.path.exists(f"{FX}/Beta/b2.txt"))
     check("rename: refuses to overwrite", "exists" in post("/api/rename", {"p": f"{FX}/note.txt", "name": "page.html"})[1].get("error", ""))
     check("rename: refuses names with /", "Invalid" in post("/api/rename", {"p": f"{FX}/note.txt", "name": "a/b"})[1].get("error", ""))
-    spec = importlib.util.spec_from_file_location("db", APP); mod = importlib.util.module_from_spec(spec)
-    sys.argv = ["x"]; spec.loader.exec_module(mod)
+    from filetriage import server as mod
     check("protect: /, /usr, home refused; files inside home allowed",
           all(mod.protected(p) for p in ["/", "/usr", "/home", mod.HOME]) and not mod.protected(mod.HOME + "/Desktop/x"))
 
@@ -128,7 +128,17 @@ try:
     log = get("/api/deleted")[2]["items"]
     check("log: marked restored with time", log[0]["status"] == "restored" and log[0].get("restored"))
     check("restore: refuses non-trash ids", "Not a Trash" in post("/api/restore", {"uri": "file:///etc/passwd"})[1].get("error", ""))
-    check("log file written to state dir", os.path.exists(os.path.join(STATE, "desktop-browser", "deleted.json")))
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:  # old "desktop-browser" log is carried over once
+        old = os.path.join(tmp, "desktop-browser", "deleted.json"); os.makedirs(os.path.dirname(old))
+        json.dump([{"name": "kept-from-before.txt"}], open(old, "w"))
+        saved = (mod.LOG_FILE, mod.OLD_LOG_FILE)
+        mod.LOG_FILE, mod.OLD_LOG_FILE = os.path.join(tmp, "filetriage", "deleted.json"), old
+        try:
+            check("old deleted-items history carried over after rename", mod.log_read()[0]["name"] == "kept-from-before.txt" and os.path.exists(mod.LOG_FILE))
+        finally:
+            mod.LOG_FILE, mod.OLD_LOG_FILE = saved
+    check("log file written to state dir", os.path.exists(os.path.join(STATE, "filetriage", "deleted.json")))
 finally:
     srv.terminate()
 

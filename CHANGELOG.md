@@ -3,6 +3,17 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-13 23:44:53 (+07:55:55) — Rename to FileTriage and split into a package
+
+Request: Name the app FileTriage and prepare it for distribution (stage 1 of 5: rename and restructure).
+
+- The app is now called FileTriage (window title and header)
+- Split the single desktop_browser.py into a package:
+  filetriage/server.py, filetriage/ui/index.html, app.css, app.js; run with `python3 -m filetriage [FOLDER]`
+- Starts in ~/Desktop if it exists, otherwise the home folder
+- Deleted-items history moves from ~/.local/state/desktop-browser to ~/.local/state/filetriage (copied once, automatically)
+- Tests updated (48 server + 86 browser checks passing)
+
 ## 2026-12-13 22:51:47 (+07:02:49) — Add the regression test suite to the project
 
 Request: Keep the tests in the project.

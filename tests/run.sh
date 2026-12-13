@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the regression tests for desktop_browser.py.
+# Runs the regression tests for FileTriage.
 #
 #   tests/run.sh          # server (API) tests + browser (UI) tests
 #   tests/run.sh api      # server tests only (~5 s)
@@ -11,7 +11,7 @@
 # Exit code is 0 only if every check passed.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
-APP="$HERE/../desktop_browser.py"
+ROOT=$(cd "$HERE/.." && pwd)   # project root: the app runs as `python3 -m filetriage`
 WHAT=${1:-all}
 
 # ---- requirements ----
@@ -44,7 +44,7 @@ status=0
 if [ "$WHAT" = all ] || [ "$WHAT" = api ]; then
   echo "== Server (API) tests"
   "$HERE/make_fixture.sh" "$FX"
-  python3 "$HERE/api_test.py" "$APP" "$FX" "$STATE" "$(free_port)" || status=1
+  python3 "$HERE/api_test.py" "$ROOT" "$FX" "$STATE" "$(free_port)" || status=1
   python3 -I "$HERE/clean_trash.py" "$FX" >/dev/null
 fi
 
@@ -52,7 +52,7 @@ if [ "$WHAT" = all ] || [ "$WHAT" = ui ]; then
   echo "== Browser (UI) tests"
   "$HERE/make_fixture.sh" "$FX"; rm -rf "$STATE"
   PORT=$(free_port); DEVTOOLS=$(free_port)
-  XDG_STATE_HOME="$STATE" PORT=$PORT NO_BROWSER=1 python3 "$APP" "$FX" > "$WORK/server.log" 2>&1 & SRV=$!
+  (cd "$ROOT" && XDG_STATE_HOME="$STATE" PORT=$PORT NO_BROWSER=1 exec python3 -m filetriage "$FX") > "$WORK/server.log" 2>&1 & SRV=$!
   "$CHROME" --headless=new --remote-debugging-port="$DEVTOOLS" --user-data-dir="$WORK/chrome" \
     --no-first-run --window-size=1400,900 about:blank > /dev/null 2>&1 & CH=$!
   for _ in $(seq 1 50); do   # wait for both to be ready

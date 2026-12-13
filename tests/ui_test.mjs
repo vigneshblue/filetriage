@@ -1,4 +1,4 @@
-// Browser regression tests for desktop_browser.py, driven through headless Chrome's DevTools protocol.
+// Browser regression tests for FileTriage, driven through headless Chrome's DevTools protocol.
 // Usage: node ui_test.mjs APP_URL DEVTOOLS_PORT FIXTURE   (normally run via tests/run.sh; needs Node 22+)
 // The fixture folder must be named "fx" inside a folder named "suite" (some checks navigate by name).
 import fs from "fs";
