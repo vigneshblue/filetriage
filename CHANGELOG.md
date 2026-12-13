@@ -3,6 +3,15 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-13 16:15:35 (+00:26:37) — Keyboard switching between list and preview
+
+Request: Need a shortcut to switch from the files list to the preview.
+
+- → / Enter moves focus into the preview; Esc / ← returns to the list
+- Arrows / PgUp / PgDn / Space scroll the preview while it has focus
+- Esc also works inside HTML previews and media players
+- Accent line shows which pane is active
+
 ## 2026-12-13 16:08:40 (+00:19:42) — Remove Parent and Desktop buttons
 
 Request: Remove parent and desktop on the top buttons. Only home is enough.

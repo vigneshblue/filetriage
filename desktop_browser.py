@@ -222,6 +222,9 @@ PAGE = r"""<!doctype html><html><head><meta charset="utf-8"><title>Desktop Files
 header{padding:10px 16px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;background:var(--panel)}
 header b{font-size:15px}#crumbs{color:var(--muted);font-size:13px}#crumbs a{color:var(--accent);cursor:pointer;text-decoration:none}
 main{flex:1;display:flex;min-height:0}
+#list:focus,#content:focus{outline:0}
+#left,#right{border-top:2px solid transparent}#left:focus-within:not(:has(#filter:focus,#hidden:focus)),#right:focus-within{border-top-color:var(--accent)}
+.keys{padding:6px 10px;border-top:1px solid var(--line);color:var(--muted);font-size:11px}.keys kbd{font:11px ui-monospace,monospace;border:1px solid var(--line);border-radius:3px;padding:0 4px}
 #left{width:340px;min-width:240px;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel)}
 #filter{margin:10px;padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);font:inherit}
 #list{flex:1;overflow:auto;list-style:none;margin:0;padding:0 6px 10px}
@@ -261,11 +264,12 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--p
  </div>
  <span id="crumbs"></span></header>
 <main>
- <section id="left"><input id="filter" placeholder="Filter…"><label class="opt"><input type="checkbox" id="hidden"> Show hidden files</label><ul id="list"></ul></section>
+ <section id="left"><input id="filter" placeholder="Filter…"><label class="opt"><input type="checkbox" id="hidden"> Show hidden files</label><ul id="list" tabindex="0"></ul>
+  <div class="keys"><kbd>→</kbd>/<kbd>Enter</kbd> into preview · <kbd>Esc</kbd>/<kbd>←</kbd> back to list</div></section>
  <section id="right">
   <div id="bar"><div id="title" class="empty" style="margin:0;text-align:left">Select a file</div>
    <button id="btnEdit" hidden>Edit</button><button id="btnRename" disabled>Rename</button><button id="btnDelete" class="danger" disabled>Delete</button></div>
-  <div id="content"><div class="empty">Select a file on the left to see its contents.</div></div>
+  <div id="content" tabindex="-1"><div class="empty">Select a file on the left to see its contents.</div></div>
  </section>
 </main><div id="toast"></div>
 <script>
@@ -292,7 +296,7 @@ function render(){const ul=$("list");ul.replaceChildren();
  if(cwd!=="/")ul.append(el("li",{title:"Parent folder",onclick:()=>goUp()},[el("span",{textContent:"⬆"}),el("span",{className:"n",textContent:".."})]));
  visible().forEach(i=>{
   const li=el("li",{className:sel===i.name?"sel":""},[el("span",{textContent:i.dir?"📁":"📄"}),el("span",{className:"n",textContent:i.name,title:i.name}),el("span",{className:"d",textContent:shortDate(i.mtime),title:fmtDate(i.mtime)}),el("span",{className:"s",textContent:i.dir?"":fmt(i.size),style:"min-width:56px;text-align:right"})]);
-  li.onclick=()=>select(i);if(sel===i.name)requestAnimationFrame(()=>li.scrollIntoView({block:"nearest"}));li.ondblclick=()=>i.dir&&load(join(i.name));ul.append(li)})}
+  li.onclick=()=>{select(i);focusList()};if(sel===i.name)requestAnimationFrame(()=>li.scrollIntoView({block:"nearest"}));li.ondblclick=()=>i.dir&&load(join(i.name));ul.append(li)})}
 function clearSel(){sel=null;$("btnEdit").hidden=true;$("content").className="";$("title").textContent="Select a file";$("title").className="empty";$("btnRename").disabled=$("btnDelete").disabled=true;
  $("content").replaceChildren(el("div",{className:"empty",textContent:"Select a file on the left to see its contents."}))}
 let editing=null; // {name,mtime,dirty}
@@ -307,7 +311,7 @@ async function select(i){if(editing){if(busy())return;closeEditor(true)}sel=i.na
  if(r.error)c.replaceChildren(el("div",{className:"empty",textContent:r.error}));
  else if(r.kind==="html"){c.className="full";
   // srcdoc + sandbox: page runs in an isolated origin with no access to this app or its token
-  const view=()=>{const f=el("iframe",{sandbox:"allow-scripts allow-popups allow-forms",srcdoc:r.text});return f};
+  const view=()=>{const f=el("iframe",{sandbox:"allow-scripts allow-popups allow-forms",srcdoc:'<script>addEventListener("keydown",e=>{if(e.key==="Escape")parent.postMessage("fb-esc","*")},true)<\/script>'+r.text});return f};
   const pane=el("div",{className:"pane flush"});const bP=el("button",{textContent:"Preview"}),bS=el("button",{textContent:"Source"});
   const show=v=>{bP.className=v?"on":"";bS.className=v?"":"on";pane.className="pane"+(v?" flush":"");pane.replaceChildren(v?view():pre())};
   bP.onclick=()=>show(true);bS.onclick=()=>show(false);c.replaceChildren(el("div",{className:"tabs"},[bP,bS]),pane);show(true)}
@@ -339,7 +343,7 @@ function openEditor(i,r){
   else if(e.key==="Tab"&&!e.shiftKey){e.preventDefault();ta.setRangeText("\t",ta.selectionStart,ta.selectionEnd,"end");ta.oninput()}};
  c.replaceChildren(el("div",{className:"tabs"},[bSave,bClose,el("span",{className:"dirty",style:"margin-left:8px"},["Ctrl+S to save · Esc to close"]),status]),ta);
  ta.focus();ta.setSelectionRange(0,0);ta.scrollTop=0}
-function closeEditor(silent){const name=editing&&editing.name;editing=null;$("btnRename").disabled=$("btnDelete").disabled=false;
+function closeEditor(silent){const name=editing&&editing.name;editing=null;$("btnRename").disabled=$("btnDelete").disabled=false;if(!silent)focusList();
  if(silent)return;load(cwd,true).then(()=>{const it=items.find(x=>x.name===name);it?select(it):clearSel()})}
 $("btnRename").onclick=()=>{if(!sel)return;const t=$("title"),old=sel;const inp=el("input",{id:"rename",value:old});t.replaceChildren(inp);inp.focus();
  const dot=old.lastIndexOf(".");inp.setSelectionRange(0,dot>0?dot:old.length);let done=false;
@@ -351,7 +355,7 @@ $("btnDelete").onclick=async()=>{if(!sel)return;const b=$("btnDelete");
  if(b.dataset.confirm!==sel){b.dataset.confirm=sel;b.textContent="Click again to delete";setTimeout(()=>{b.dataset.confirm="";b.textContent="Delete"},3000);return}
  b.dataset.confirm="";b.textContent="Delete";const name=sel,v=visible(),idx=v.findIndex(i=>i.name===name),r=await post("/api/delete",{p:join(name)});
  if(r.error)return toast(r.error);toast(r.how==="trash"?"Moved \""+name+"\" to Trash":"Deleted \""+name+"\"");
- b.blur();await load(cwd,true);const nv=visible();const next=nv[Math.min(idx,nv.length-1)];next?select(next):clearSel()};
+ focusList();await load(cwd,true);const nv=visible();const next=nv[Math.min(idx,nv.length-1)];next?select(next):clearSel()};
 $("filter").oninput=render;
 const visible=()=>{const f=$("filter").value.toLowerCase(),h=$("hidden").checked;return items.filter(i=>(h||!i.name.startsWith("."))&&i.name.toLowerCase().includes(f))};
 function goUp(){const p=parentOf(cwd);if(!p)return;const from=cwd.split("/").pop();
@@ -360,15 +364,31 @@ $("btnHome").onclick=()=>load(HOME);
 $("hidden").onchange=render;
 $("path").onkeydown=e=>{if(e.key==="Enter"){const v=$("path").value.trim();load(v.startsWith("~")?HOME+v.slice(1):v).then(()=>$("path").blur())}
  if(e.key==="Escape"){$("path").value=pretty(cwd);$("path").blur()}};
-document.addEventListener("keydown",e=>{if(["INPUT","VIDEO","AUDIO","TEXTAREA"].includes(e.target.tagName)||editing)return;const v=visible();
+function focusList(){$("list").focus({preventScroll:true})}
+const inPreview=()=>$("right").contains(document.activeElement)&&document.activeElement!==document.body;
+function focusPreview(){const c=$("content");
+ const t=c.querySelector("textarea,video,audio,iframe");
+ if(t){t.focus();if(t.tagName==="IFRAME"){try{t.contentWindow.focus()}catch(_){}}}else c.focus({preventScroll:true})}
+window.addEventListener("message",e=>{if(e.data==="fb-esc"&&[...document.querySelectorAll("#content iframe")].some(f=>f.contentWindow===e.source))focusList()});
+// capture phase so it runs before video/audio controls swallow the key
+document.addEventListener("keydown",e=>{if(!inPreview())return;const tag=e.target.tagName;
+ if(tag==="TEXTAREA")return;  // the editor handles its own Esc (close) and arrows (cursor)
+ if(e.key==="Escape"||(e.key==="ArrowLeft"&&!["VIDEO","AUDIO"].includes(tag))){e.preventDefault();e.stopPropagation();focusList()}},true);
+document.addEventListener("keydown",e=>{if(["INPUT","VIDEO","AUDIO","TEXTAREA"].includes(e.target.tagName)||editing)return;
+ if(inPreview()){  // arrows scroll the preview; nothing else
+  const c=$("content");if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();c.scrollBy({top:e.key==="ArrowDown"?60:-60})}
+  if(e.key==="PageDown"||e.key===" "){e.preventDefault();c.scrollBy({top:c.clientHeight*.9})}if(e.key==="PageUp"){e.preventDefault();c.scrollBy({top:-c.clientHeight*.9})}
+  return}
+ const v=visible();
  const k=v.findIndex(i=>i.name===sel);
  if(e.key==="ArrowDown"){e.preventDefault();const n=k<0?v[0]:v[k+1];if(n)select(n)}
  if(e.key==="ArrowUp"){e.preventDefault();const n=k<0?v[v.length-1]:v[k-1];if(n)select(n)}
- if(e.key==="Enter"&&k>=0&&v[k].dir&&e.target.tagName!=="BUTTON"){load(join(v[k].name))}
+ if(e.key==="Enter"&&k>=0&&v[k].dir&&e.target.tagName!=="BUTTON"){load(join(v[k].name)).then(focusList);return}
+ if((e.key==="ArrowRight"||(e.key==="Enter"&&e.target.tagName!=="BUTTON"))&&k>=0&&!v[k].dir){e.preventDefault();focusPreview();return}
  if(e.key==="Backspace"&&e.target.tagName!=="BUTTON"){e.preventDefault();goUp()}
  if(!sel)return;
  if(e.key==="F2")$("btnRename").click();if(e.key==="Delete")$("btnDelete").click()});
-load(START);
+load(START).then(focusList);
 </script></body></html>"""
 
 if __name__ == "__main__":
