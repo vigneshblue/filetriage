@@ -1,9 +1,9 @@
-"""FileTriage server: file list on the left, preview on the right; rename, edit, delete with undo.
+"""FileTriage server: file list on the left, preview on the right; rename, edit, move and delete with undo.
 
 Runs on 127.0.0.1 only. API calls need a random per-run token.
 Deleted files go to the system Trash so they can be restored.
 """
-import hashlib, json, mimetypes, os, secrets, shutil, stat, string, sys, threading, time, uuid, webbrowser
+import errno, hashlib, heapq, json, mimetypes, os, secrets, shutil, stat, string, sys, threading, time, uuid, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
@@ -103,7 +103,8 @@ def _state_dir():
 
 LOG_FILE = os.path.join(_state_dir(), "deleted.json")
 SETTINGS_FILE = os.path.join(_state_dir(), "settings.json")
-DEFAULT_SETTINGS = {"theme": "dark"}
+DEFAULT_SETTINGS = {"theme": "dark", "sort": "name", "desc": False, "recent": []}
+SORT_KEYS = ("name", "date", "size")
 
 
 def settings_read():
@@ -114,16 +115,40 @@ def settings_read():
         return dict(DEFAULT_SETTINGS)
 
 
+SETTINGS_LOCK = threading.Lock()
+
+
 def settings_write(changes):
+    with SETTINGS_LOCK:
+        s = settings_read()
+        if changes.get("theme") in ("dark", "light"):
+            s["theme"] = changes["theme"]
+        if changes.get("sort") in SORT_KEYS:
+            s["sort"] = changes["sort"]
+        if isinstance(changes.get("desc"), bool):
+            s["desc"] = changes["desc"]
+        if isinstance(changes.get("recent"), list):  # only set by remember_dest()
+            s["recent"] = [r for r in changes["recent"] if isinstance(r, str)][:8]
+        os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
+        tmp = SETTINGS_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(s, f)
+        os.replace(tmp, SETTINGS_FILE)
+        return s
+
+
+def settings_for_page():
     s = settings_read()
-    if changes.get("theme") in ("dark", "light"):
-        s["theme"] = changes["theme"]
-    os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
-    tmp = SETTINGS_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(s, f)
-    os.replace(tmp, SETTINGS_FILE)
+    s["recent"] = [r for r in s["recent"] if isinstance(r, str) and os.path.isdir(r)]  # folders that still exist
     return s
+
+
+def remember_dest(dest):
+    """Most recent Move destinations first (up to 8)."""
+    recent = settings_read()["recent"]
+    settings_write({"recent": [dest] + [r for r in recent if os.path.normcase(r) != os.path.normcase(dest)]})
+
+
 OLD_LOG_FILE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"),
                             "desktop-browser", "deleted.json")  # Linux, before the rename to FileTriage
 LOG_LOCK = threading.Lock()
@@ -204,6 +229,189 @@ def restore(entry_id):
     return e["orig"]
 
 
+# ----- move (with undo), new folder -----
+def _same(a, b):
+    return os.path.normcase(a) == os.path.normcase(b)
+
+
+def _inside(p, folder):
+    return os.path.normcase(p).startswith(os.path.join(os.path.normcase(folder), ""))
+
+
+def unique_target(folder, name, is_dir):
+    """'name (2).ext', 'name (3).ext', ... : the first one that doesn't exist yet."""
+    stem, ext = (name, "") if is_dir else os.path.splitext(name)
+    if not stem:  # ".env" -> ".env (2)"
+        stem, ext = name, ""
+    n = 2
+    while os.path.lexists(os.path.join(folder, f"{stem} ({n}){ext}")):
+        n += 1
+    return os.path.join(folder, f"{stem} ({n}){ext}")
+
+
+def _remove(p):
+    if os.path.isdir(p) and not os.path.islink(p):
+        shutil.rmtree(p)
+    else:
+        os.remove(p)
+
+
+def move_one(src, target):
+    """Move src to target (which must not exist). Same drive: an instant rename.
+    Another drive: copy everything, and only remove the original once the copy is complete."""
+    if os.path.lexists(target):
+        raise FileExistsError(f"'{os.path.basename(target)}' already exists there")
+    try:
+        os.rename(src, target)
+        return
+    except OSError as e:
+        if e.errno != errno.EXDEV and getattr(e, "winerror", None) != 17:  # 17: "different disk drive"
+            raise
+    try:
+        if os.path.isdir(src) and not os.path.islink(src):
+            shutil.copytree(src, target, symlinks=True)
+        else:
+            shutil.copy2(src, target, follow_symlinks=False)
+    except BaseException:
+        if os.path.lexists(target):
+            _remove(target)  # never leave half a copy behind
+        raise
+    _remove(src)
+
+
+def move_items(paths, dest, conflict="ask"):
+    """Move paths into the folder dest. conflict: 'ask' (report name clashes, move nothing),
+    'skip' (leave clashing items where they are) or 'keep' (keep both: the moved one gets ' (2)')."""
+    dest = safe(dest)
+    if dest == DRIVES or not os.path.isdir(dest):
+        raise NotADirectoryError(f"Not a folder: {dest}")
+    srcs = [safe(p) for p in paths]
+    if not srcs:
+        raise ValueError("Nothing to move")
+    for s in srcs:
+        if protected(s):
+            raise PermissionError(f"Refusing to move {s}")
+        if not os.path.lexists(s):
+            raise FileNotFoundError(f"'{os.path.basename(s)}' no longer exists")
+        if os.path.isdir(s) and not os.path.islink(s) and (_same(s, dest) or _inside(dest, s)):
+            raise ValueError(f"Can't move the folder '{os.path.basename(s)}' into itself")
+    todo = [s for s in srcs if not _same(os.path.dirname(s), dest)]
+    already = [os.path.basename(s) for s in srcs if s not in todo]
+    clashes = [os.path.basename(s) for s in todo if os.path.lexists(os.path.join(dest, os.path.basename(s)))]
+    if clashes and conflict not in ("skip", "keep"):
+        return {"conflicts": clashes, "already": already}
+    moved, skipped, errors = [], [], []
+    for s in todo:
+        name = os.path.basename(s)
+        target = os.path.join(dest, name)
+        if os.path.lexists(target):
+            if conflict == "skip":
+                skipped.append(name)
+                continue
+            target = unique_target(dest, name, os.path.isdir(s) and not os.path.islink(s))
+        try:
+            move_one(s, target)
+            moved.append({"from": s, "to": target})
+        except Exception as e:
+            errors.append(f"{name}: {e}")
+    if moved:
+        remember_dest(dest)
+    return {"ok": True, "dest": dest, "moved": moved, "skipped": skipped, "already": already, "errors": errors}
+
+
+def unmove(moves):
+    """Undo a Move: put each item back where it came from (never overwriting anything)."""
+    back, errors = [], []
+    for m in moves:
+        src, orig = safe(m["to"]), safe(m["from"])
+        name = os.path.basename(orig)
+        try:
+            if protected(src):
+                raise PermissionError("protected")
+            if not os.path.lexists(src):
+                raise FileNotFoundError("it's no longer where it was moved to")
+            if not os.path.isdir(os.path.dirname(orig)):
+                raise FileNotFoundError("its original folder is gone")
+            move_one(src, orig)
+            back.append(orig)
+        except Exception as e:
+            errors.append(f"{name}: {e}")
+    return {"ok": True, "restored": back, "errors": errors}
+
+
+def make_folder(parent, name):
+    parent = safe(parent)
+    name = (name or "").strip()
+    if not valid_name(name):
+        raise ValueError("Invalid folder name" + (' (these characters aren\'t allowed: < > : " / \\ | ? *)' if WIN else ""))
+    p = os.path.join(parent, name)
+    if os.path.lexists(p):
+        raise FileExistsError(f"'{name}' already exists")
+    os.mkdir(p)
+    return p
+
+
+# ----- folder size and contents summary -----
+STATS_GEN, STATS_LOCK = {}, threading.Lock()
+STATS_TIME_LIMIT = 60  # seconds; after that the result is marked partial
+
+
+def dir_stats(p, slot="sel"):
+    """Total size, file/folder counts, newest/oldest file and the 10 largest files under folder p
+    (hidden files included, links not followed). A newer request in the same slot cancels this one."""
+    if p == DRIVES or not os.path.isdir(p):
+        raise NotADirectoryError(f"Not a folder: {p}")
+    slot = str(slot)[:20]
+    with STATS_LOCK:
+        gen = STATS_GEN[slot] = STATS_GEN.get(slot, 0) + 1
+    size = files = folders = unreadable = n = 0
+    newest = oldest = None
+    largest = []  # min-heap of (size, path, mtime)
+    stack, t0, partial = [p], time.monotonic(), False
+    while stack:
+        d = stack.pop()
+        try:
+            it = os.scandir(d)
+        except OSError:
+            unreadable += 1
+            continue
+        with it:
+            for e in it:
+                n += 1
+                if n % 500 == 0:
+                    if STATS_GEN.get(slot) != gen:
+                        return {"cancelled": True}
+                    if time.monotonic() - t0 > STATS_TIME_LIMIT:
+                        partial = True
+                        stack.clear()
+                        break
+                try:
+                    st = e.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                if stat.S_ISDIR(st.st_mode):
+                    folders += 1
+                    if not (hasattr(e, "is_junction") and e.is_junction()):
+                        stack.append(e.path)
+                    continue
+                files += 1
+                size += st.st_size
+                mt = st.st_mtime
+                if newest is None or mt > newest[1]:
+                    newest = (e.path, mt)
+                if oldest is None or mt < oldest[1]:
+                    oldest = (e.path, mt)
+                item = (st.st_size, e.path, mt)
+                if len(largest) < 10:
+                    heapq.heappush(largest, item)
+                elif item > largest[0]:
+                    heapq.heapreplace(largest, item)
+    as_file = lambda t: t and {"path": t[0], "mtime": t[1]}
+    return {"path": p, "size": size, "files": files, "folders": folders, "unreadable": unreadable, "partial": partial,
+            "newest": as_file(newest), "oldest": as_file(oldest),
+            "largest": [{"path": f, "size": sz, "mtime": mt} for sz, f, mt in sorted(largest, reverse=True)]}
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -278,7 +486,7 @@ class H(BaseHTTPRequestHandler):
                 page = f.read()
             for k, v in {"__TOKEN__": TOKEN, "__START__": json.dumps(START), "__HOME__": json.dumps(HOME),
                          "__SEP__": json.dumps(os.sep), "__WIN__": json.dumps(os.name == "nt"),
-                         "__THEME__": settings_read()["theme"]}.items():
+                         "__THEME__": settings_read()["theme"], "__SETTINGS__": json.dumps(settings_for_page())}.items():
                 page = page.replace(k, v)
             return self.send(200, page, "text/html; charset=utf-8")
         if u.path.startswith("/ui/"):  # the app's own scripts and styles (no secrets in them)
@@ -294,6 +502,8 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/deleted":
                 return self.send(200, {"items": log_list()})
             rel = q.get("p", [""])[0]
+            if u.path == "/api/dirstats":
+                return self.send(200, dir_stats(safe(rel), q.get("slot", ["sel"])[0]))
             p = safe(rel)
             if u.path == "/api/list":
                 if p == DRIVES:
@@ -346,6 +556,12 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, settings_write(body))
             if u.path == "/api/restore":
                 return self.send(200, {"ok": True, "path": restore(body["id"])})
+            if u.path == "/api/move":
+                return self.send(200, move_items(body.get("paths") or [], body["dest"], body.get("conflict", "ask")))
+            if u.path == "/api/unmove":
+                return self.send(200, unmove(body.get("moves") or []))
+            if u.path == "/api/mkdir":
+                return self.send(200, {"ok": True, "path": make_folder(body["p"], body.get("name"))})
             p = safe(body["p"])
             if protected(p) and u.path in ("/api/delete", "/api/rename"):
                 raise PermissionError(f"Refusing to rename or delete {p}")

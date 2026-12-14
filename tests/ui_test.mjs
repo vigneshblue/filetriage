@@ -10,9 +10,9 @@ await new Promise(r => ws.onopen = r);
 const cmd = (method, params = {}) => new Promise(r => { pend[++id] = r; ws.send(JSON.stringify({id, method, params})); });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const ev = async x => { const d = await cmd("Runtime.evaluate", {expression: x, returnByValue: true, awaitPromise: true}); if (d.result.exceptionDetails) throw new Error(x + " -> " + JSON.stringify(d.result.exceptionDetails.exception?.description)); return d.result.result.value; };
-const VK = {ArrowDown: 40, ArrowUp: 38, ArrowRight: 39, ArrowLeft: 37, Enter: 13, Escape: 27, Tab: 9, Backspace: 8, Delete: 46, F2: 113, z: 90, s: 83};
+const VK = {ArrowDown: 40, ArrowUp: 38, ArrowRight: 39, ArrowLeft: 37, Enter: 13, Escape: 27, Tab: 9, Backspace: 8, Delete: 46, F2: 113, z: 90, s: 83, m: 77, a: 65, " ": 32};
 async function key(k, mods = 0, wait = 350) {
-  const p = {key: k, code: k.length === 1 ? "Key" + k.toUpperCase() : k, windowsVirtualKeyCode: VK[k], modifiers: mods};
+  const p = {key: k, code: k === " " ? "Space" : k.length === 1 ? "Key" + k.toUpperCase() : k, windowsVirtualKeyCode: VK[k], modifiers: mods};
   await cmd("Input.dispatchKeyEvent", {type: k === "Enter" ? "keyDown" : "rawKeyDown", ...p, ...(k === "Enter" ? {text: "\r"} : {})});
   await cmd("Input.dispatchKeyEvent", {type: "keyUp", ...p}); await sleep(wait);
 }
@@ -175,7 +175,7 @@ await ev(`document.querySelector("#atoast button").click()`); await sleep(900); 
 await click("fb-test-del2-x.txt"); await key("Delete", 0, 150); await key("Delete", 0, 700);
 await click("fb-test-del1.txt"); await key("Delete", 0, 150); await sleep(1700); await key("Delete", 0, 900);
 check("second delete within 3 s needs only two presses", !disk("fb-test-del2-x.txt") && !disk("fb-test-del1.txt"), JSON.stringify({btn: await ev(`$("btnDelete").textContent`)}));
-await ev(`lastDel.at-=11000`); await key("z", 2, 700);
+await ev(`lastAct.at-=11000`); await key("z", 2, 700);
 check("Ctrl+Z after 10 s is refused with a hint", !disk("fb-test-del1.txt") && (await toastText()).includes("10 seconds"));
 
 S("Deleted items list");
@@ -191,6 +191,89 @@ await key("Escape"); check("Esc closes list, focus back to list", await ev(`$("d
 await ev(`$("btnDeleted").click()`); await sleep(600);
 await ev(`document.getElementById("list").dispatchEvent(new MouseEvent("mousedown",{bubbles:true}))`); await sleep(200);
 check("click outside closes list", await ev(`$("delpanel").hidden`));
+
+S("Dates");
+const dateOf = n => ev(`(()=>{const d=${row(n)}.querySelector(".d");return d.className+"|"+d.textContent})()`);
+check("rows show date and time, coloured as today", /today\|Today, \d\d?:\d\d/.test(await dateOf("note.txt")), await dateOf("note.txt"));
+const old = new Date(2019, 2, 5, 9, 30); fs.utimesSync(`${FX}/bin.dat`, old, old); await ev(`refresh()`); await sleep(500);
+check("old file: full date with year, coloured as old", /old\|.*2019.*\d:\d\d/.test(await dateOf("bin.dat")), await dateOf("bin.dat"));
+await click("bin.dat");
+check("header shows date, time and how long ago", /2019.*\d:\d\d · \d+ years ago/.test(await ev(`document.querySelector("#title .chip.date").textContent`)) && await ev(`document.querySelector("#title .chip.date").classList.contains("old")`));
+
+S("Sort");
+const files = async () => (await names()).filter(n => n.includes("."));
+await ev(`[...document.querySelectorAll("#sortbar button")].find(b=>b.dataset.k==="date").click()`); await sleep(400);
+check("Date: newest first, folders still on top", JSON.stringify((await names()).slice(0, 2)) === '["Alpha","Beta"]' && (await files()).at(-1) === "bin.dat" && (await ev(`document.querySelector("#sortbar .on").textContent`)) === "Date ↓", JSON.stringify(await names()));
+await ev(`[...document.querySelectorAll("#sortbar button")].find(b=>b.dataset.k==="date").click()`); await sleep(400);
+check("clicking Date again: oldest first", (await files())[0] === "bin.dat" && (await ev(`document.querySelector("#sortbar .on").textContent`)) === "Date ↑");
+await ev(`focusList()`); await key("s");
+check("S cycles to Size: largest first", (await files())[0] === "big.txt" && (await ev(`document.querySelector("#sortbar .on").textContent`)) === "Size ↓" && (await toastText()).includes("largest first"));
+await sleep(800);
+check("sorting by size measures the folders", await ev(`${row("Alpha")}.querySelector(".s").textContent`) !== "");
+await cmd("Page.reload"); await sleep(1500);
+check("sort order remembered after reopening", (await ev(`document.querySelector("#sortbar .on").textContent`)) === "Size ↓");
+await key("s"); check("S cycles back to Name A–Z", (await ev(`document.querySelector("#sortbar .on").textContent`)) === "Name ↑" && JSON.stringify((await names()).slice(0, 2)) === '["Alpha","Beta"]');
+
+S("Folder size");
+await ev(`stats.clear()`); await click("Alpha"); await sleep(800);
+const chip = await ev(`document.querySelector("#title .chip.sz").textContent`);
+check("folder header shows total size and file count", /^📁 \d+ B · 2 files$/.test(chip), chip);
+const pane = await ev(`$("content").textContent`);
+check("folder preview: size, files, folders cards", /Total size\d+ BFiles2Folders1/.test(pane), pane.slice(0, 200));
+check("folder preview: newest file and largest files", pane.includes("Newest file") && pane.includes("Largest files") && pane.includes("deep.txt") && pane.includes("in Inner"));
+check("folder row shows its size once measured", /\d+ B/.test(await ev(`${row("Alpha")}.querySelector(".s").textContent`)));
+await ev(`[...document.querySelectorAll(".big li")].find(li=>li.textContent.includes("deep.txt")).click()`); await sleep(900);
+check("clicking a listed file reveals it in the tree", await selName() === "deep.txt" && (await tree()).includes("▾Inner"), JSON.stringify(await tree()));
+await arrow("Alpha");
+
+S("Select several");
+["sel-a.txt", "sel-b.txt", "sel-c.txt"].forEach(f => fs.writeFileSync(`${FX}/${f}`, f + "\n"));
+await ev(`refresh()`); await sleep(500);
+await click("sel-a.txt"); await key(" ");
+check("Space ticks the file and moves down", await ev(`marked.size`) === 1 && await selName() === "sel-b.txt" && await ev(`!$("selbar").hidden&&$("selbar").textContent.includes("1 selected")`));
+await key("ArrowDown", 8);
+check("Shift+↓ ticks the next one too", await ev(`marked.size`) === 3 && await selName() === "sel-c.txt");
+check("selection bar shows count and total size", /3 selected · 30 B/.test(await ev(`$("selbar").textContent`)), await ev(`$("selbar").textContent`));
+check("buttons say how many", await ev(`$("btnDelete").textContent`) === "Delete 3" && await ev(`$("btnMove").textContent`) === "Move 3…");
+await key("Escape"); check("Esc clears the ticks", await ev(`marked.size`) === 0 && await ev(`$("selbar").hidden`) && await ev(`$("btnDelete").textContent`) === "Delete");
+await ev(`${row("sel-a.txt")}.dispatchEvent(new MouseEvent("click",{bubbles:true,ctrlKey:true}))`); await sleep(300);
+await ev(`${row("sel-c.txt")}.dispatchEvent(new MouseEvent("click",{bubbles:true,ctrlKey:true}))`); await sleep(300);
+check("Ctrl+click ticks items", JSON.stringify(await ev(`[...marked.keys()].map(p=>p.split("/").pop())`)) === '["sel-a.txt","sel-c.txt"]');
+await key("Delete"); check("Delete asks once for all of them", (await ev(`$("btnDelete").textContent`)) === "Click again to delete 2");
+await key("Delete", 0, 1200); check("both go to the Trash together", !disk("sel-a.txt") && !disk("sel-c.txt") && disk("sel-b.txt"));
+check("one Undo message for both", (await ev(`$("atoast").innerText`)).includes("Moved 2 items to Trash"));
+await key("z", 2, 1200); check("Ctrl+Z brings both back", disk("sel-a.txt") && disk("sel-c.txt") && await ev(`marked.size`) === 0);
+
+S("Move");
+await click("sel-a.txt"); await key(" "); await key(" ");
+await key("m", 0, 600);
+check("M opens the Move box with the count", await ev(`!$("movepanel").hidden`) && await focus() === "moveInput" && await ev(`$("moveTitle").textContent`) === "Move 2 items to…");
+const opts = () => ev(`[...document.querySelectorAll("#moveList .mo .mn")].map(e=>e.textContent)`);
+check("lists the folders here", JSON.stringify((await opts()).slice(0, 2)) === '["Alpha","Beta"]', JSON.stringify(await opts()));
+await type("bet"); await sleep(300);
+check("typing filters the folders", (await opts())[0] === "Beta");
+await key("Enter", 0, 1000);
+check("Enter moves them there", disk("Beta/sel-a.txt") && disk("Beta/sel-b.txt") && !disk("sel-a.txt") && await ev(`$("movepanel").hidden`) && await focus() === "list");
+check("Undo message for the move", (await ev(`$("atoast").innerText`)).includes("Moved 2 items to Beta"));
+await key("z", 2, 1000); check("Ctrl+Z moves them back", disk("sel-a.txt") && disk("sel-b.txt") && !disk("Beta/sel-a.txt"));
+fs.writeFileSync(`${FX}/Beta/sel-a.txt`, "already here\n");
+await click("sel-a.txt"); await key("m", 0, 500); await type("Beta"); await sleep(300); await key("Enter", 0, 700);
+check("name clash: asks Skip / Keep both", await ev(`!$("moveConflict").hidden&&$("moveConflict").textContent.includes("already exists")`) && disk("sel-a.txt"));
+await ev(`[...document.querySelectorAll("#moveConflict button")].find(b=>b.textContent==="Keep both").click()`); await sleep(900);
+check("Keep both: moved as 'sel-a (2).txt', nothing overwritten", disk("Beta/sel-a (2).txt") && fs.readFileSync(`${FX}/Beta/sel-a.txt`, "utf8") === "already here\n");
+await click("sel-c.txt"); await key("m", 0, 500); await type("Archive 2026"); await sleep(300);
+check("unknown name offers a new folder", (await opts())[0] === "New folder “Archive 2026”");
+await key("Enter", 0, 1000); check("new folder created and file moved into it", disk("Archive 2026/sel-c.txt") && !disk("sel-c.txt"));
+await click("sel-b.txt"); await key("m", 0, 500); await type(FX + "/Alpha/In"); await sleep(400);
+check("typing a path lists matching folders", (await opts())[0] === "Inner");
+await key("Tab", 0, 400); check("Tab goes into the folder", (await ev(`$("moveInput").value`)).endsWith("/Alpha/Inner/") && (await opts())[0] === "Inner");
+await key("Enter", 0, 1000); check("Enter moves into the typed path", disk("Alpha/Inner/sel-b.txt"));
+await click("Alpha"); await key("m", 0, 500); await type(FX + "/Alpha/"); await sleep(400);
+check("a folder can't be moved into itself", !(await ev(`[...document.querySelectorAll("#moveList .mo")].some(o=>o.title.startsWith(${JSON.stringify(FX + "/Alpha")}))`)));
+await key("Escape"); check("Esc closes the Move box", await ev(`$("movepanel").hidden`) && await focus() === "list" && disk("Alpha"));
+await click("note.txt"); await key("m", 0, 500);
+check("recent destinations first", await ev(`document.querySelector("#moveList .mg").textContent`) === "Recent" && (await opts())[0] === "Inner", JSON.stringify(await opts()));
+await key("Escape");
 } catch (e) { check("UNEXPECTED ERROR", false, String(e)); }
 
 const ok = results.filter(r => r[0]).length;

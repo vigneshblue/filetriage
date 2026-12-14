@@ -61,6 +61,7 @@ if [ "$WHAT" = all ] || [ "$WHAT" = ui ]; then
   done
   URL=$(grep -o 'http://[^ ]*' "$WORK/server.log" | head -1)
   node "$HERE/ui_test.mjs" "$URL" "$DEVTOOLS" "$FX" || status=1
+  python3 -I "$HERE/clean_trash.py" "$STATE" "$FX" | tail -1   # now: the window test below starts a fresh log
 fi
 
 if [ "$WHAT" = all ] || [ "$WHAT" = window ]; then

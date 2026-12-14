@@ -4,6 +4,7 @@ import json, os, re, subprocess, sys, time, urllib.request, urllib.error
 from urllib.parse import urlencode
 
 ROOT, FX, STATE, PORT = sys.argv[1:5]
+os.environ["FILETRIAGE_STATE_DIR"] = STATE  # the server module imported below must use the test state, never yours
 sys.path.insert(0, ROOT)
 results = []
 WIN = os.name == "nt"
@@ -121,6 +122,93 @@ try:
     s0, _ = mod.start(None); check("opens in the home folder by default", mod.START == os.path.realpath(mod.HOME)); s0.shutdown()
     check("protect: /, /usr, home refused; files inside home allowed",
           all(mod.protected(p) for p in ["/", "/usr", "/home", mod.HOME]) and not mod.protected(mod.HOME + "/Desktop/x"))
+
+    # ---------- move, undo move, new folder ----------
+    def mk(rel, text="x"):
+        full = os.path.join(FX, *rel.split("/"))
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        open(full, "w").write(text)
+        return full
+    J = lambda *a: os.path.join(FX, *a)
+    m1, m2 = mk("mv/one.txt", "one"), mk("mv/two.txt", "two")
+    mk("mv/sub/inner.txt"); os.makedirs(J("dest"))
+    code, r = post("/api/mkdir", {"p": FX, "name": "dest2"})
+    check("mkdir: creates a folder", r.get("ok") and os.path.isdir(J("dest2")) and r["path"] == J("dest2"))
+    check("mkdir: refuses existing name", "exists" in post("/api/mkdir", {"p": FX, "name": "dest2"})[1].get("error", ""))
+    check("mkdir: refuses invalid name", "Invalid" in post("/api/mkdir", {"p": FX, "name": "a/b"})[1].get("error", ""))
+    code, r = post("/api/move", {"paths": [m1, m2, J("mv", "sub")], "dest": J("dest")})
+    check("move: files and a folder moved", r.get("ok") and len(r["moved"]) == 3 and os.path.exists(J("dest", "one.txt"))
+          and os.path.exists(J("dest", "sub", "inner.txt")) and not os.path.exists(m1), r)
+    check("move: destination remembered as recent", get("/api/list", p=FX) and mod.settings_read()["recent"][0] == J("dest"))
+    moves = r["moved"]
+    code, r = post("/api/unmove", {"moves": moves})
+    check("undo move: everything back in place", r.get("ok") and len(r["restored"]) == 3 and open(m1).read() == "one"
+          and os.path.isdir(J("mv", "sub")) and not os.listdir(J("dest")), r)
+    mk("dest/one.txt", "other one")
+    code, r = post("/api/move", {"paths": [m1, m2], "dest": J("dest")})
+    check("move: name clash is reported and nothing moves", r.get("conflicts") == ["one.txt"] and os.path.exists(m1) and os.path.exists(m2), r)
+    code, r = post("/api/move", {"paths": [m1, m2], "dest": J("dest"), "conflict": "skip"})
+    check("move: 'skip' leaves the clashing item, moves the rest", r["skipped"] == ["one.txt"] and os.path.exists(m1)
+          and open(J("dest", "one.txt")).read() == "other one" and os.path.exists(J("dest", "two.txt")), r)
+    code, r = post("/api/move", {"paths": [m1], "dest": J("dest"), "conflict": "keep"})
+    check("move: 'keep both' adds (2) and never overwrites", os.path.exists(J("dest", "one (2).txt")) and open(J("dest", "one (2).txt")).read() == "one"
+          and open(J("dest", "one.txt")).read() == "other one", r)
+    post("/api/unmove", {"moves": r["moved"]})
+    check("undo 'keep both': original name restored", open(m1).read() == "one" and not os.path.exists(J("dest", "one (2).txt")))
+    check("move: folder into itself refused", "into itself" in post("/api/move", {"paths": [J("mv")], "dest": J("mv", "sub")})[1].get("error", ""))
+    check("move: into the folder it's already in does nothing", post("/api/move", {"paths": [m1], "dest": J("mv")})[1].get("already") == ["one.txt"] and os.path.exists(m1))
+    check("move: protected folders refused", "Refusing" in post("/api/move", {"paths": [mod.HOME], "dest": FX})[1].get("error", ""))
+    check("move: destination must be a folder", "Not a folder" in post("/api/move", {"paths": [m1], "dest": J("note.txt")})[1].get("error", ""))
+    check("move: missing item reported", "no longer exists" in post("/api/move", {"paths": [J("nope.txt")], "dest": J("dest")})[1].get("error", ""))
+    mk("mv/one.txt", "one")
+    code, r = post("/api/unmove", {"moves": [{"from": m1, "to": J("dest", "two.txt")}]})
+    check("undo move: never overwrites", r["errors"] and open(m1).read() == "one" and os.path.exists(J("dest", "two.txt")), r)
+    # another drive: os.rename fails with EXDEV, so it copies and then removes the original
+    import errno as _errno
+    real_rename = mod.os.rename
+    def fake_rename(a, b):
+        raise OSError(_errno.EXDEV, "Invalid cross-device link")
+    mod.os.rename = fake_rename
+    try:
+        mk("xdev/f.txt", "f"); mk("xdev/d/g.txt", "g")
+        mod.move_one(J("xdev", "f.txt"), J("dest", "f.txt")); mod.move_one(J("xdev", "d"), J("dest", "d"))
+        check("move to another drive: copied, then original removed", open(J("dest", "f.txt")).read() == "f" and open(J("dest", "d", "g.txt")).read() == "g"
+              and not os.path.exists(J("xdev", "f.txt")) and not os.path.exists(J("xdev", "d")))
+    finally:
+        mod.os.rename = real_rename
+
+    # ---------- folder size / summary ----------
+    mk("st/a.txt", "a" * 1000); mk("st/deep/b.txt", "b" * 5000); mk("st/.h.txt", "h" * 10)
+    os.utime(J("st", "a.txt"), (1000000000, 1000000000))
+    code, _, r = get("/api/dirstats", p=J("st"))
+    check("dirstats: total size includes hidden and nested files", r.get("size") == 6010 and r["files"] == 3 and r["folders"] == 1, r)
+    check("dirstats: largest files first", [os.path.basename(f["path"]) for f in r["largest"]] == ["b.txt", "a.txt", ".h.txt"])
+    check("dirstats: oldest and newest file", os.path.basename(r["oldest"]["path"]) == "a.txt" and r["newest"]["mtime"] > 1000000000)
+    check("dirstats: empty folder", get("/api/dirstats", p=J("dest2"))[2].get("files") == 0)
+    check("dirstats: a file is refused", "Not a folder" in get("/api/dirstats", p=J("note.txt"))[2].get("error", ""))
+    if HAS_LINK:
+        os.symlink(J("st"), J("st", "loop"))
+        check("dirstats: links are not followed (no loops)", get("/api/dirstats", p=J("st"))[2].get("files") == 4)
+    # a newer request in the same slot cancels the running one
+    mod.STATS_GEN["t"] = 0
+    for i in range(1200):
+        open(J("st", f"n{i}.txt"), "w").close()
+    orig_scandir = mod.os.scandir
+    def scandir_bumping(d):  # simulate a newer request arriving mid-walk
+        mod.STATS_GEN["t"] += 1
+        return orig_scandir(d)
+    mod.os.scandir = scandir_bumping
+    try:
+        check("dirstats: cancelled by a newer request", mod.dir_stats(J("st"), "t").get("cancelled"))
+    finally:
+        mod.os.scandir = orig_scandir
+
+    # ---------- settings: sort ----------
+    check("settings: sort and direction saved", post("/api/settings", {"sort": "date", "desc": True})[0] == 200 and mod.settings_read()["sort"] == "date" and mod.settings_read()["desc"] is True)
+    check("settings: invalid sort ignored", post("/api/settings", {"sort": "colour"})[1].get("sort") == "date")
+    page = get("/", raw=True)[2].decode()
+    check("page gets saved settings (sort, recent folders)", '"sort": "date"' in page and json.dumps(J("dest")) in page)
+    post("/api/settings", {"sort": "name", "desc": False})
 
     # ---------- delete / log / restore ----------
     if HAS_LINK:

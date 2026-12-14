@@ -9,16 +9,23 @@
  </div>
  <span id="crumbs"></span></header>
 <main>
- <section id="left"><div class="frow"><input id="filter" placeholder="Filter…"><button id="btnDeleted" title="Files deleted from this app — see and restore them">🗑<span class="badge"></span></button></div><label class="opt"><input type="checkbox" id="hidden"> Show hidden files</label><ul id="list" tabindex="0"></ul>
-  <div class="keys"><kbd>Tab</kbd> list ⇄ preview · <kbd>→</kbd>/<kbd>←</kbd> expand/collapse · <kbd>Enter</kbd> open folder · <kbd>Ctrl+Z</kbd> undo delete</div></section>
+ <section id="left"><div class="frow"><input id="filter" placeholder="Filter…"><button id="btnDeleted" title="Files deleted from this app — see and restore them">🗑<span class="badge"></span></button></div><div class="opts"><label class="opt"><input type="checkbox" id="hidden"> Show hidden</label>
+  <span id="sortbar" title="Sort (S)">Sort <button data-k="name" data-label="Name"></button><button data-k="date" data-label="Date"></button><button data-k="size" data-label="Size"></button></span></div>
+  <div id="selbar" hidden><span></span><button id="selClear" title="Clear the selection (Esc)">Clear</button></div>
+  <ul id="list" tabindex="0"></ul>
+  <div class="keys"><kbd>Tab</kbd> list ⇄ preview · <kbd>→</kbd>/<kbd>←</kbd> expand/collapse · <kbd>Enter</kbd> open folder<br><kbd>Space</kbd> select · <kbd>M</kbd> move · <kbd>S</kbd> sort · <kbd>Del</kbd> delete · <kbd>Ctrl+Z</kbd> undo</div></section>
  <section id="right">
   <div id="bar"><div id="title" class="empty" style="margin:0;text-align:left">Select a file</div>
-   <button id="btnEdit" hidden>Edit</button><button id="btnRename" disabled>Rename</button><button id="btnDelete" class="danger" disabled>Delete</button></div>
+   <button id="btnEdit" hidden>Edit</button><button id="btnRename" disabled title="Rename (F2)">Rename</button><button id="btnMove" disabled title="Move to another folder (M)">Move…</button><button id="btnDelete" class="danger" disabled title="Move to Trash (Delete)">Delete</button></div>
   <div id="content" tabindex="-1"><div class="empty">Select a file on the left to see its contents.</div></div>
  </section>
 </main><div id="toast"></div><div id="atoast" hidden><span></span><button></button></div>
 <div id="delpanel" hidden role="dialog" aria-label="Deleted from this app"><header><b>Deleted from this app</b><button id="delClose" title="Close (Esc)">×</button></header><div class="dl" id="dellist"></div></div>
-<script>window.FT={token:"__TOKEN__",start:__START__,home:__HOME__,sep:__SEP__,win:__WIN__};</script>
+<div id="movepanel" hidden role="dialog" aria-label="Move to folder"><header><b id="moveTitle">Move to…</b><button id="moveClose" title="Cancel (Esc)">×</button></header>
+ <input id="moveInput" autocomplete="off" spellcheck="false" placeholder="Type a folder name, or a path like ~/Documents/Old">
+ <div class="ml" id="moveList"></div><div class="mconf" id="moveConflict" hidden></div>
+ <div class="mhint"><kbd>↑</kbd>/<kbd>↓</kbd> choose · <kbd>Enter</kbd> move here · <kbd>Tab</kbd> go into folder · <kbd>Esc</kbd> cancel</div></div>
+<script>window.FT={token:"__TOKEN__",start:__START__,home:__HOME__,sep:__SEP__,win:__WIN__,settings:__SETTINGS__};</script>
 <script src="/ui/paths.js"></script>
 <script src="/ui/app.js"></script>
 </body></html>

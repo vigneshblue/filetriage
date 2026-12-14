@@ -3,6 +3,29 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-14 13:01:28 (+21:12:30) — Move to folder, folder sizes, dates with time, select several, sort
+
+Request: Everything stays free and open source (no Pro version). Add Move (no Copy), folder sizes, more prominent
+date and time, selecting several items, and sorting.
+
+- **Move** (M key or Move… button): recent destinations, folders here and one level up; type to filter, or type any
+  path (Tab goes into a folder); "New folder" when the name doesn't exist. Undo / Ctrl+Z for 10 seconds puts
+  everything back. Never overwrites: name clashes ask Skip or Keep both ("name (2).ext"). Refuses protected folders
+  and moving a folder into itself. Across drives it copies, then removes the original only after the copy completes
+- **Folder sizes:** the header shows "📁 2.4 GB · 1,318 files" for the selected folder (measured in the background,
+  hidden files included, links not followed, stops after 60 s for huge folders); the folder's preview shows total size,
+  file and folder counts, newest and oldest file and its 10 largest files (click to jump to one). Measured folders
+  show their size in the list
+- **Dates:** every row shows date and time, coloured by age (today / last 7 days / last 12 months / older);
+  the header adds "3 years ago"
+- **Select several:** Space, Shift+↑/↓, Ctrl+click, Shift+click, Ctrl+A; Esc clears. A bar shows
+  "3 selected · 1.39 GB"; Delete and Move act on all of them, with one Undo
+- **Sort** by name, date or size (S cycles; click again to reverse); folders stay on top; sorting by size measures
+  the folders too. Sort order and recent Move folders are saved in settings.json
+- Wider file list; keyboard hints updated
+- Tests: 22 path + 87 API + 130 UI + 7 window checks passing. The test run now also removes the browser tests'
+  items from the Trash (they were left behind when running all tests)
+
 ## 2026-12-14 00:26:35 (+08:37:37) — Proper app id on Linux for the menu shortcut and dock
 
 Request: Open the app from the applications menu.

@@ -2,9 +2,9 @@
 
 **Go through a messy folder: see every file, decide, clear the clutter.**
 
-You have a folder full of files you don't recognise: odd names, mixed types, years of leftovers. FileTriage lets you go through it with just the arrow keys. Each file previews instantly on the right, whether it's text, code, a web page, an image, a PDF, audio or video. You see when it was last changed, decide whether it's needed, then rename it or delete it on the spot and move on.
+You have a folder full of files you don't recognise: odd names, mixed types, years of leftovers. FileTriage lets you go through it with just the arrow keys. Each file previews instantly on the right, whether it's text, code, a web page, an image, a PDF, audio or video. You see when it was last changed and how big it is, decide whether it's needed, then rename it, move it to another folder or delete it on the spot and move on.
 
-Deleting is never scary. Everything goes to your system Trash or Recycle Bin. **Undo** (or Ctrl+Z) brings it back within 10 seconds, and the 🗑 list shows everything you've deleted, with date and time, so you can restore it later.
+Deleting is never scary. Everything goes to your system Trash or Recycle Bin. **Undo** (or Ctrl+Z) brings it back within 10 seconds (a Move can be undone the same way), and the 🗑 list shows everything you've deleted, with date and time, so you can restore it later.
 
 Free and open source (MIT). Runs entirely on your computer. Nothing is uploaded anywhere.
 
@@ -12,8 +12,12 @@ Free and open source (MIT). Runs entirely on your computer. Nothing is uploaded 
 
 - **Two panes:** files and folders on the left, live preview on the right
 - **Previews:** text and code, HTML (rendered, or as source), images, SVG, PDF (built-in viewer), audio, video. Large text files show their first 2 MB
-- **Dates at a glance:** last-modified date on every row and highlighted for the selected file
-- **Keyboard first:** move, preview, expand folders, rename, delete and undo without touching the mouse
+- **Dates at a glance:** last-modified date and time on every row, coloured by age (today, this week, this year, older), and "3 years ago" for the selected item
+- **Folder sizes:** select a folder to see its total size, number of files and folders, its newest and oldest file, and its 10 largest files (click one to jump to it)
+- **Sort** by name, date or size (newest or largest first); sorting by size measures every folder too. Remembered
+- **Select several** items (Space, Shift+↑/↓, Ctrl+click, Shift+click, Ctrl+A) and delete or move them together, with the total size shown. One Undo puts them all back
+- **Move to another folder:** recent destinations, folders here, or type any path (Tab completes); create a new folder on the way. Never overwrites: if a name is taken, choose Skip or Keep both. Works across drives
+- **Keyboard first:** move, preview, expand folders, rename, move, delete and undo without touching the mouse
 - **Folder tree:** expand folders in place (▸ / →) or open them (double-click / Enter)
 - **Rename** in place, and **edit** text files (Ctrl+S). Saving is safe: it won't overwrite changes made by another program, and it keeps line endings and permissions
 - **Safe delete:** to the system Trash / Recycle Bin, never permanently. Undo for 10 seconds, then restore from the 🗑 list
@@ -32,9 +36,15 @@ Free and open source (MIT). Runs entirely on your computer. Nothing is uploaded 
 | Backspace | Go up one folder |
 | Tab | Switch between the file list and the preview |
 | Esc | Back to the file list (closes the editor / rename box) |
+| Space | Tick the item (select it) and go to the next one |
+| Shift+↑ / ↓ | Tick this item and the next / previous one |
+| Ctrl+A | Tick everything in the list |
+| Esc | Clear the ticks |
+| M | Move the selected item(s) to another folder |
+| S | Sort by name → date → size |
 | F2 | Rename |
 | Delete, Delete | Move to Trash (press twice to confirm) |
-| Ctrl+Z | Undo the last delete (within 10 seconds) |
+| Ctrl+Z | Undo the last delete or move (within 10 seconds) |
 | Ctrl+S | Save, in the text editor |
 
 ## Download
@@ -66,9 +76,10 @@ On Linux, pywebview uses the system's GTK and WebKit (`sudo apt install python3-
 
 - The app's server listens only on your own computer (127.0.0.1) and needs a secret key that changes every launch, so other programs and websites can't use it.
 - It never deletes permanently. If something can't go to the Trash, the delete is refused.
-- It refuses to rename or delete drive roots, top-level system folders and your home folder.
+- It refuses to rename, move or delete drive roots, top-level system folders and your home folder.
+- Moving never overwrites anything. Moving to another drive copies first and removes the original only after the copy is complete.
 - HTML previews run sandboxed, and SVG images can't run scripts.
-- The list of deleted items is kept on your computer: `~/.local/state/filetriage` (Linux), `~/Library/Application Support/FileTriage` (macOS) or `%LOCALAPPDATA%\FileTriage` (Windows).
+- The list of deleted items and your settings (theme, sort order, recent Move folders) are kept on your computer: `~/.local/state/filetriage` (Linux), `~/Library/Application Support/FileTriage` (macOS) or `%LOCALAPPDATA%\FileTriage` (Windows).
 
 ## Development
 
