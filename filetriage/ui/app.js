@@ -4,7 +4,7 @@ const T=FT.token,START=FT.start,HOME=FT.home,SET=FT.settings||{};
 let cwd="",items=[],sel=null,anchor=null;const kids=new Map(),open=new Set();
 const marked=new Map();  // selected (ticked) items: path -> item; Delete and Move act on these
 const stats=new Map(),inflight=new Map();  // folder sizes/summaries: path -> result (from /api/dirstats)
-let sortKey=null,sortDesc=false,recent=SET.recent||[],seen=SET.seen||"";  // no sorting until asked for
+let sortKey=null,sortDesc=false,sortScope=null,recent=SET.recent||[],seen=SET.seen||"";  // no sorting until asked for
 const $=id=>document.getElementById(id);
 const api=(path,params)=>fetch(path+"?"+new URLSearchParams({t:T,...params})).then(r=>r.json());
 const post=(path,body)=>fetch(path,{method:"POST",headers:{"X-Token":T,"Content-Type":"application/json"},body:JSON.stringify(body)}).then(r=>r.json());
@@ -38,7 +38,7 @@ async function fetchDir(p){const r=await api("/api/list",{p});if(r.error)return 
 // open a folder as the new top-level view (double-click / Enter / path box / Home)
 async function load(p,keep){if(editing&&!keep){if(busy())return;closeEditor(true)}
  const r=await fetchDir(p);if(r.error)return toast(r.error);
- if(r.path!==cwd){$("filter").value="";open.clear();kids.clear();marked.clear();anchor=null}
+ if(r.path!==cwd){$("filter").value="";open.clear();kids.clear();marked.clear();anchor=null;if(sortScope)sortMenu(false)}
  cwd=r.path;items=r.items;crumbs();if(!keep)clearSel();render();updateSelBar();pump()}
 // re-read the top level and every expanded folder (after rename/delete/move/save)
 async function refresh(){await load(cwd,true);
@@ -47,32 +47,41 @@ async function refresh(){await load(cwd,true);
  for(const p of [...marked.keys()])now.has(p)?marked.set(p,now.get(p)):marked.delete(p);  // drop ticks on items that are gone
  render();updateSelBar();updateButtons()}
 async function toggle(i,want){const isOpen=open.has(i.path);if(want===isOpen)return;
- if(isOpen){open.delete(i.path);if(sel&&isInside(sel,i.path)){const it=findRow(i.path);if(it)select(it.i)}render();return}
+ if(isOpen){open.delete(i.path);if(sortScope&&(sortScope===i.path||isInside(sortScope,i.path)))sortMenu(false);  // its sort goes with it
+  if(sel&&isInside(sel,i.path)){const it=findRow(i.path);if(it)select(it.i)}render();return}
  const r=await fetchDir(i.path);if(r.error)return toast(r.error);kids.set(i.path,r.items);open.add(i.path);render();pump()}
 // ----- sorting: off by default (folders first, then A to Z). "Sort ▾" opens the choices; ✕ goes back to normal -----
 const SORT_DESC_FIRST={name:false,date:true,size:true};
 const SORT_SAY={name:["A to Z","Z to A"],date:["oldest first","newest first"],size:["smallest first","largest first"]};
 const sizeOf=i=>i.dir?((stats.get(i.path)||{}).size??-1):i.size;
-function sorted(list){const dir=sortDesc?-1:1,byName=(a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:"base"});
+// inside: the folder this list belongs to. With a scope, only that folder (and what's inside it) is sorted
+function sorted(list,inside){const on=sortKey&&(!sortScope||inside===sortScope||isInside(inside,sortScope)),dir=sortDesc?-1:1,byName=(a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:"base"});
  const cmp={name:byName,date:(a,b)=>a.mtime-b.mtime,size:(a,b)=>sizeOf(a)-sizeOf(b)}[sortKey]||byName;
- return [...list].sort((a,b)=>(b.dir-a.dir)||(sortKey?dir:1)*cmp(a,b)||byName(a,b))}
+ return [...list].sort((a,b)=>(b.dir-a.dir)||(on?dir*cmp(a,b):byName(a,b))||byName(a,b))}
 function showSort(){document.querySelectorAll("#sortOpts button[data-k]").forEach(b=>{const on=b.dataset.k===sortKey;
  b.className=on?"on":"";b.textContent=b.dataset.label+(on?(sortDesc?" ↓":" ↑"):"");
  b.title=on?"Sorted "+SORT_SAY[b.dataset.k][+sortDesc]+" — click to reverse":"Sort by "+b.dataset.label.toLowerCase()})}
-function setSort(k,desc){sortKey=k;sortDesc=desc;showSort();render();pump()}
+// sorting with the selection inside an expanded folder (or on one) sorts just that folder
+function scopeForSelection(){if(!sel||sel===UP)return null;if(open.has(sel))return sel;const p=parentOf(sel);return p!==cwd&&open.has(p)?p:null}
+function setSort(k,desc){sortKey=k;sortDesc=desc;sortScope=k?scopeForSelection():null;showSort();
+ const sc=$("sortScope");sc.textContent=sortScope?"in "+baseName(sortScope):"";sc.title=sortScope?"Sorting only inside "+sortScope:"";render();pump()}
 function sortMenu(show){$("sortOpts").hidden=!show;$("sortOpen").hidden=show;if(!show&&sortKey)setSort(null,false)}
+// ----- collapse every expanded folder; the selection moves up to its top-level folder -----
+function collapseAll(){if(!open.size)return;const top=sel&&sel!==UP&&[...open].some(p=>isInside(sel,p))?items.find(i=>isInside(sel,i.path)):null;
+ open.clear();if(sortScope)sortMenu(false);render();if(top)select(top);focusList()}
+$("btnCollapse").onclick=collapseAll;
 $("sortOpen").onclick=()=>{sortMenu(true);focusList()};
 $("sortClear").onclick=()=>{sortMenu(false);focusList()};
 document.querySelectorAll("#sortOpts button[data-k]").forEach(b=>b.onclick=()=>{const k=b.dataset.k;setSort(k,k===sortKey?!sortDesc:SORT_DESC_FIRST[k]);focusList()});
 // flattened tree in display order: [{i, depth}]
 function rows(){const f=$("filter").value.toLowerCase(),h=$("hidden").checked,out=[];
- const walk=(list,depth)=>{for(const i of sorted(list)){if(!h&&i.hidden)continue;
+ const walk=(list,depth,inside)=>{for(const i of sorted(list,inside)){if(!h&&i.hidden)continue;
   const start=out.length;out.push({i,depth});let child=0;
-  if(i.dir&&open.has(i.path)){walk(kids.get(i.path)||[],depth+1);child=out.length-start-1}
+  if(i.dir&&open.has(i.path)){walk(kids.get(i.path)||[],depth+1,i.path);child=out.length-start-1}
   if(f&&!i.name.toLowerCase().includes(f)&&child===0)out.length=start}};  // keep a folder if a child matches
- walk(items,0);return out}
+ walk(items,0,cwd);return out}
 const findRow=p=>rows().find(r=>r.i.path===p);
-function render(){const ul=$("list");ul.replaceChildren();
+function render(){const ul=$("list"),sizes=sortKey==="size";ul.replaceChildren();$("btnCollapse").hidden=!open.size;
  if(parentOf(cwd)!==null){const up=el("li",{className:sel===UP?"sel":"",title:"Parent folder: "+pretty(parentOf(cwd)),onclick:()=>goUp()},[el("span",{className:"tw"}),el("span",{className:"ic",textContent:"⬆"}),el("span",{className:"n",textContent:".."})]);
   if(sel===UP)requestAnimationFrame(()=>up.scrollIntoView({block:"nearest"}));ul.append(up)}
  rows().forEach(({i,depth})=>{const isOpen=open.has(i.path),m=marked.has(i.path),st=i.dir&&stats.get(i.path);
@@ -83,7 +92,7 @@ function render(){const ul=$("list");ul.replaceChildren();
    el("span",{className:"ic",textContent:m?"☑":i.dir?(isOpen?"📂":"📁"):"📄",title:m?"Selected (Space to untick)":""}),
    el("span",{className:"n",textContent:i.name}),
    el("span",{className:"d"+(i.mtime?" "+age(i.mtime):""),textContent:rowDate(i.mtime),title:i.mtime?fmtDate(i.mtime)+" · "+ago(i.mtime)+"\n"+AGE_LABEL[age(i.mtime)]:""}),
-   el("span",{className:"s",textContent:i.dir?(sortKey==="size"&&st&&!st.error?fmt(st.size):""):fmt(i.size)})]);
+   sizes&&el("span",{className:"s",textContent:i.dir?(st&&!st.error?fmt(st.size):""):fmt(i.size)})]);  // sizes only while sorting by size
   li.onclick=e=>{if(e.ctrlKey||e.metaKey){toggleMark(i);select(i,true);focusList();return}
    if(e.shiftKey&&anchor){markRange(anchor,i.path);select(i,true);focusList();return}
    select(i);focusList()};
@@ -117,7 +126,7 @@ function invalidate(p){for(const k of [...stats.keys()])if(k===p||isInside(p,k)|
 // one folder at a time: ticked folders first, then (when sorting by size) every folder in view
 let pumping=false;
 function nextToMeasure(){for(const [p,i] of marked)if(i.dir&&!stats.has(p))return p;
- if(sortKey==="size"&&cwd!==DRIVES)for(const {i} of rows())if(i.dir&&!stats.has(i.path))return i.path;return null}
+ if(sortKey==="size"&&cwd!==DRIVES)for(const {i} of rows())if(i.dir&&!stats.has(i.path)&&(!sortScope||isInside(i.path,sortScope)))return i.path;return null}
 async function pump(){if(pumping)return;pumping=true;
  try{for(let p;(p=nextToMeasure());){const r=await measure(p,"bg");if(!r&&!stats.has(p))stats.set(p,{error:"couldn't measure",at:Date.now()});
   render();updateSelBar()}}finally{pumping=false}}

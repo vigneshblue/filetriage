@@ -214,10 +214,11 @@ check("header shows date, time and how long ago", /2019.*\d:\d\d · \d+ years ag
 S("Sort");
 const files = async () => (await names()).filter(n => n.includes("."));
 const sortBtn = k => `[...document.querySelectorAll("#sortOpts button")].find(b=>b.dataset.k==="${k}")`;
+check("no size column unless sorting by size", await ev(`document.querySelectorAll("#list .s").length`) === 0);
 check("no sorting by default: folders, then A to Z; choices hidden", await ev(`$("sortOpts").hidden&&!$("sortOpen").hidden`) && (await files())[0] === "big.txt" && (await files()).at(-1) === "sound.wav", JSON.stringify(await files()));
 await ev(`focusList()`); await key("s"); check("S does nothing (sorting needs a click)", await ev(`$("sortOpts").hidden`));
 await ev(`$("sortOpen").click()`); await sleep(300);
-check("Sort ▾ shows Name / Date / Size and ✕", await ev(`!$("sortOpts").hidden&&$("sortOpen").hidden`) && JSON.stringify(await ev(`[...$("sortOpts").children].map(b=>b.textContent)`)) === '["Name","Date","Size","✕"]');
+check("Sort ▾ shows Name / Date / Size and ✕", await ev(`!$("sortOpts").hidden&&$("sortOpen").hidden`) && JSON.stringify(await ev(`[...$("sortOpts").querySelectorAll("button")].map(b=>b.textContent)`)) === '["Name","Date","Size","✕"]');
 await ev(`${sortBtn("date")}.click()`); await sleep(400);
 check("Date: newest first, folders still on top", JSON.stringify((await names()).slice(0, 2)) === '["Alpha","Beta"]' && (await files()).at(-1) === "bin.dat" && (await ev(`document.querySelector("#sortOpts .on").textContent`)) === "Date ↓", JSON.stringify(await names()));
 await ev(`${sortBtn("date")}.click()`); await sleep(400);
@@ -225,7 +226,18 @@ check("clicking Date again: oldest first", (await files())[0] === "bin.dat" && (
 await ev(`${sortBtn("size")}.click()`); await sleep(900);
 check("Size: largest first, folders measured and their sizes shown", (await files())[0] === "big.txt" && await ev(`${row("Alpha")}.querySelector(".s").textContent`) !== "");
 await ev(`$("sortClear").click()`); await sleep(400);
-check("✕ goes back to the usual order and hides the choices", await ev(`$("sortOpts").hidden&&!$("sortOpen").hidden&&sortKey===null`) && (await files()).at(-1) === "sound.wav" && await ev(`${row("Alpha")}.querySelector(".s").textContent`) === "");
+check("✕ goes back to the usual order and hides the choices", await ev(`$("sortOpts").hidden&&!$("sortOpen").hidden&&sortKey===null`) && (await files()).at(-1) === "sound.wav" && await ev(`document.querySelectorAll("#list .s").length`) === 0);
+// sorting with the selection inside an expanded folder sorts only that folder
+const o = new Date(2019, 0, 2); fs.writeFileSync(`${FX}/Alpha/z-old.txt`, "old\n"); fs.utimesSync(`${FX}/Alpha/z-old.txt`, o, o);
+await arrow("Alpha"); await click("a1b.txt");
+await ev(`$("sortOpen").click()`); await ev(`${sortBtn("date")}.click()`); await ev(`${sortBtn("date")}.click()`); await sleep(400);
+const t = await tree();
+check("inside an expanded folder: only that folder is sorted", t.indexOf("z-old.txt") < t.indexOf("a1b.txt") && (await files()).filter(f => !["a1b.txt", "z-old.txt"].includes(f))[0] === "big.txt" && await ev(`$("sortScope").textContent`) === "in Alpha", JSON.stringify(t));
+await arrow("Alpha"); await sleep(300);
+check("collapsing that folder ends its sort", await ev(`sortKey===null&&$("sortOpts").hidden&&$("sortScope").textContent===""`));
+await click("note.txt"); await ev(`$("sortOpen").click()`); await ev(`${sortBtn("date")}.click()`); await ev(`${sortBtn("date")}.click()`); await sleep(400);
+check("selection at the top level: the whole list is sorted", (await files())[0] === "bin.dat" && await ev(`$("sortScope").textContent`) === "");
+await ev(`$("sortClear").click()`); await sleep(300);
 await ev(`$("sortOpen").click()`); await ev(`${sortBtn("size")}.click()`); await cmd("Page.reload"); await sleep(1500);
 check("not remembered: no sorting after reopening", await ev(`sortKey===null&&$("sortOpts").hidden`));
 
@@ -234,7 +246,15 @@ await ev(`stats.clear()`); await click("Alpha"); await sleep(800);
 const chip = await ev(`document.querySelector("#title .chip.sz").textContent`);
 check("folder header shows just its total size", /^\d+ B$/.test(chip), chip);
 check("no folder summary on the right", !(await ev(`$("content").textContent`)).includes("Largest") && (await content()).includes("expand it here"));
-check("folder row has no size (only while sorting by size)", await ev(`${row("Alpha")}.querySelector(".s").textContent`) === "");
+check("no size column next to folders or files", await ev(`document.querySelectorAll("#list .s").length`) === 0);
+
+S("Collapse all");
+check("button hidden while nothing is expanded", await ev(`$("btnCollapse").hidden`));
+await arrow("Alpha"); await arrow("Inner"); await arrow("Beta"); await click("deep.txt");
+check("button shows once a folder is expanded", await ev(`!$("btnCollapse").hidden`));
+await ev(`$("btnCollapse").click()`); await sleep(500);
+check("collapses every folder; selection moves to its top folder", !(await tree()).some(n => n.startsWith("▾")) && await selName() === "Alpha" && await ev(`$("btnCollapse").hidden`) && await focus() === "list", JSON.stringify(await tree()));
+fs.rmSync(`${FX}/Alpha/z-old.txt`);
 
 S("Select several");
 ["sel-a.txt", "sel-b.txt", "sel-c.txt"].forEach(f => fs.writeFileSync(`${FX}/${f}`, f + "\n"));

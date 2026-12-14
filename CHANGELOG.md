@@ -3,6 +3,19 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-14 13:38:21 (+21:49:24) — Collapse all; sort only inside the expanded folder; size column only when sorting by size
+
+Request: Add a way to collapse all expanded folders. When the selection is inside an expanded folder, sort only
+that folder. Don't leave an empty size column unless sorting by size.
+
+- *⊟ Collapse all* next to the filter (shown while any folder is expanded): closes every expanded folder and moves the
+  selection up to its top-level folder
+- Sorting with the selection inside an expanded folder (or on an expanded folder) sorts only that folder; the sort bar
+  says "in <folder>". Collapsing that folder, Collapse all, or opening another folder ends that sort
+- The list has no size column unless sorting by size (then files and measured folders show their size); sizes are
+  always in the header next to the selected item's name
+- Tests: 22 path + 87 API + 143 UI + 7 window checks passing
+
 ## 2026-12-14 13:25:21 (+21:36:23) — Simpler: folder size only, sort tucked away, 🗑 count clears, close button on messages
 
 Request: Keep the app simple. Remove the folder summary; show only the size next to the name. Put sorting behind

@@ -38,7 +38,8 @@ main{flex:1;display:flex;min-height:0}
 .opts{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 10px 8px}
 .opt{display:flex;gap:6px;align-items:center;color:var(--muted);font-size:12px;white-space:nowrap}
 #sortbar{display:flex;gap:2px;align-items:center;color:var(--muted);font-size:12px}#sortbar button{padding:2px 8px;font-size:12px;background:none;border-color:transparent;color:var(--muted)}
-#sortbar button:hover{border-color:var(--line)}#sortOpts{display:flex;gap:2px}#sortOpts[hidden],#sortOpen[hidden]{display:none}#sortClear{color:var(--danger)!important}#sortbar button.on{background:var(--sel);border-color:var(--accent);color:var(--accent);font-weight:600}
+#sortbar button:hover{border-color:var(--line)}#sortOpts{display:flex;gap:2px;align-items:center}#sortOpts[hidden],#sortOpen[hidden]{display:none}#sortClear{color:var(--danger)!important}#sortScope{color:var(--accent);font-weight:600;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0 2px 0 4px}#sortScope:empty{display:none}
+#btnCollapse{padding:5px 8px;font-size:12px;white-space:nowrap}#btnCollapse[hidden]{display:none}#sortbar button.on{background:var(--sel);border-color:var(--accent);color:var(--accent);font-weight:600}
 #selbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 10px 6px;padding:4px 4px 4px 10px;border-radius:6px;background:var(--mark);font-size:12px;font-weight:600}
 #selbar[hidden]{display:none}#selbar button{padding:2px 8px;font-size:12px}
 #list .ic{width:20px;flex:none;text-align:center}#list li.mark{background:var(--mark)}#list li.mark.sel{background:var(--sel)}#list li.mark .ic{color:var(--today);font-weight:700}

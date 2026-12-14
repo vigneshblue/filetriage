@@ -13,12 +13,13 @@ Free and open source (MIT). Runs entirely on your computer. Nothing is uploaded 
 - **Two panes:** files and folders on the left, live preview on the right
 - **Previews:** text and code, HTML (rendered, or as source), images, SVG, PDF (built-in viewer), audio, video. Large text files show their first 2 MB
 - **Dates at a glance:** last-modified date and time on every row, coloured by age (today, this week, this year, older), and "3 years ago" for the selected item
-- **Sizes:** every file's size in the list; select a folder to see its total size next to its name
-- **Sort** when you need it: click *Sort ▾*, then Name, Date or Size (click again to reverse). ✕ goes back to the usual order (folders first, then A to Z)
+- **Sizes:** select a file or folder to see its size next to its name (a folder's total is measured in the background)
+- **Sort** when you need it: click *Sort ▾*, then Name, Date or Size (click again to reverse). ✕ goes back to the usual order (folders first, then A to Z). With the selection inside an expanded folder, only that folder is sorted. Sorting by size shows a size column
+- **Collapse all** expanded folders with one click
 - **Select several** items (Space, Shift+↑/↓, Ctrl+click, Shift+click, Ctrl+A) and delete or move them together, with the total size shown. One Undo puts them all back
 - **Move to another folder:** recent destinations, folders here, or type any path (Tab completes); create a new folder on the way. Never overwrites: if a name is taken, choose Skip or Keep both. Works across drives
 - **Keyboard first:** move, preview, expand folders, rename, move, delete and undo without touching the mouse
-- **Folder tree:** expand folders in place (▸ / →) or open them (double-click / Enter)
+- **Folder tree:** expand folders in place (▸ / →) or open them (double-click / Enter); *Collapse all* closes them again
 - **Rename** in place, and **edit** text files (Ctrl+S). Saving is safe: it won't overwrite changes made by another program, and it keeps line endings and permissions
 - **Safe delete:** to the system Trash / Recycle Bin, never permanently. Undo for 10 seconds, then restore from the 🗑 list (it lists what is still in the Trash)
 - **Filter** by name and **show/hide hidden files**
