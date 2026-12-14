@@ -59,6 +59,16 @@ Download from the **[website](https://vigneshblue.github.io/filetriage/#download
 | macOS (Apple silicon) | [`FileTriage-macos-arm64.zip`](../../releases/latest/download/FileTriage-macos-arm64.zip) | Unzip, move `FileTriage.app` to Applications, open it |
 | Linux (x64) | [`FileTriage-linux-x64.tar.gz`](../../releases/latest/download/FileTriage-linux-x64.tar.gz) | Extract, run `FileTriage/FileTriage` |
 
+**Ubuntu / Debian / Mint (apt):** add the repository once, then `apt upgrade` keeps it current.
+
+```
+curl -fsSL https://vigneshblue.github.io/filetriage/apt/filetriage.gpg | sudo tee /usr/share/keyrings/filetriage.gpg > /dev/null
+echo "deb [signed-by=/usr/share/keyrings/filetriage.gpg] https://vigneshblue.github.io/filetriage/apt stable main" | sudo tee /etc/apt/sources.list.d/filetriage.list
+sudo apt update && sudo apt install filetriage
+```
+
+Or download `filetriage_<version>_all.deb` from the [Releases](../../releases) page and run `sudo apt install ./filetriage_*_all.deb`. Start it from your menu or with `filetriage`.
+
 **First launch warnings:** the builds aren't code-signed yet, so your system may warn you.
 - **Windows:** click *More info → Run anyway*.
 - **macOS:** open it once, then *System Settings → Privacy & Security → Open Anyway* (older macOS: right-click the app → *Open* → *Open*).
@@ -90,7 +100,7 @@ tests/run.sh          # all tests: path helpers, server, browser (headless Chrom
 tests/run.sh api      # quick server tests
 ```
 
-See [tests/README.md](tests/README.md). Every push runs the tests on Linux, Windows and macOS (GitHub Actions). Pushing a version tag (`git tag v0.1.0 && git push --tags`) also builds all three apps, self-tests each build, and publishes them as a Release. The website in `site/` is published to GitHub Pages whenever it changes. [CHANGELOG.md](CHANGELOG.md) lists every change.
+See [tests/README.md](tests/README.md). Every push runs the tests on Linux, Windows and macOS (GitHub Actions). Pushing a version tag (`git tag v0.1.0 && git push --tags`) also builds all three apps, self-tests each build, builds the `.deb`, and publishes them as a Release; the signed apt repository on the website is then rebuilt from every release (`packaging/build_deb.sh`, `packaging/build_apt_repo.sh`). The website in `site/` is published to GitHub Pages whenever it changes. [CHANGELOG.md](CHANGELOG.md) lists every change.
 
 Build locally with `pyinstaller packaging/filetriage.spec` (output in `dist/`).
 

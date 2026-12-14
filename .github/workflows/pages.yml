@@ -1,11 +1,12 @@
 # Publishes the website in site/ to GitHub Pages (https://vigneshblue.github.io/filetriage/)
-# whenever it changes on main. Repo setting: Pages → Source: GitHub Actions.
+# whenever it changes on main, together with the signed apt repository (/apt/) built from every release's .deb.
+# Repo setting: Pages → Source: GitHub Actions. Repo secret APT_GPG_PRIVATE_KEY signs the apt repository.
 name: Website
 
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", ".github/workflows/pages.yml", "packaging/build_apt_repo.sh"]
   workflow_dispatch:
 
 permissions:
@@ -26,6 +27,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - name: Build the signed apt repository (skipped until a release with a .deb and the signing key exist)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+        run: |
+          mkdir -p debs   # every release's .deb, so older versions stay installable
+          for tag in $(gh release list --json tagName --jq '.[].tagName'); do
+            gh release download "$tag" --pattern 'filetriage_*.deb' --dir debs || true
+          done
+          if [ -n "$KEY" ] && ls debs/*.deb >/dev/null 2>&1; then
+            export GNUPGHOME=$(mktemp -d)
+            echo "$KEY" | gpg --batch --import
+            packaging/build_apt_repo.sh debs site/apt
+            rm -rf "$GNUPGHOME"
+          else
+            echo "No .deb release or no signing key: publishing the website only."
+          fi
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }
       - id: deployment

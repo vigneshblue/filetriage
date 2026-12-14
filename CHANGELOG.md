@@ -3,6 +3,14 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-14 — .deb package and apt repository
+
+Request: Release it to apt.
+
+- `packaging/build_deb.sh` builds `filetriage_<version>_all.deb` (uses the system's Python, GTK and WebKitGTK; ~0.5 MB); attached to each release
+- `packaging/build_apt_repo.sh` builds a signed apt repository from all releases' .deb files; published with the website at `/apt/`
+- Website and README show how to add the repository
+
 ## 2026-12-14 — App icon
 
 Request: Make an app icon and use it.

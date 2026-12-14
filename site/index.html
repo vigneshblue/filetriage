@@ -74,6 +74,7 @@ h2{font-size:clamp(26px,3.6vw,38px);letter-spacing:-.015em;line-height:1.15;marg
 .feature ul{margin:0;padding-left:20px;color:var(--muted)}.feature li{margin:4px 0}
 .feature img{border-radius:12px;border:1px solid var(--line);box-shadow:var(--shadow)}
 
+.apt{max-width:820px;margin:36px auto 0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px}.apt h3{margin:0 0 6px;font-size:18px}.apt p{margin:0 0 12px;color:var(--muted)}.apt pre{margin:0 0 12px;padding:14px;border-radius:10px;background:var(--bg);border:1px solid var(--line);overflow-x:auto;font:13px/1.6 ui-monospace,Menlo,Consolas,monospace;color:var(--text)}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px}
 .card h3{margin:0 0 6px;font-size:17px}.card p{margin:0;color:var(--muted);font-size:15px}
@@ -213,6 +214,14 @@ footer a{color:var(--muted)}
       <a class="btn primary" href="https://github.com/vigneshblue/filetriage/releases/latest/download/FileTriage-linux-x64.tar.gz">Download .tar.gz</a>
       <ol><li>Extract it: <code>tar xzf FileTriage-linux-x64.tar.gz</code></li><li>Run <code>FileTriage/FileTriage</code>.</li><li>Needs WebKitGTK, which most desktops have. On Ubuntu/Debian: <code>sudo apt install gir1.2-webkit2-4.1</code></li></ol>
     </div>
+  </div>
+  <div class="apt" id="apt">
+    <h3>Ubuntu, Debian and Mint: install with apt</h3>
+    <p>Add the repository once. After that, <code>apt upgrade</code> keeps FileTriage up to date.</p>
+    <pre>curl -fsSL https://vigneshblue.github.io/filetriage/apt/filetriage.gpg | sudo tee /usr/share/keyrings/filetriage.gpg &gt; /dev/null
+echo "deb [signed-by=/usr/share/keyrings/filetriage.gpg] https://vigneshblue.github.io/filetriage/apt stable main" | sudo tee /etc/apt/sources.list.d/filetriage.list
+sudo apt update &amp;&amp; sudo apt install filetriage</pre>
+    <p class="req">Or download the <code>.deb</code> from the <a href="https://github.com/vigneshblue/filetriage/releases/latest">latest release</a> and run <code>sudo apt install ./filetriage_*_all.deb</code>. Then open FileTriage from your menu, or run <code>filetriage</code>.</p>
   </div>
   <p class="after center">The apps aren't code-signed yet, which is why your system asks first. You can check every line on <a href="https://github.com/vigneshblue/filetriage">GitHub</a>, or <a href="https://github.com/vigneshblue/filetriage#run-from-source">run it from source</a> with Python.<br>
   <a href="https://github.com/vigneshblue/filetriage/releases">All releases and what changed</a></p>
