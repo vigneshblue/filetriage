@@ -62,7 +62,7 @@ jobs:
         if: matrix.name == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-venv python3-gi gir1.2-webkit2-4.1 xvfb
+          sudo apt-get install -y python3-venv python3-gi gir1.2-webkit2-4.1 xvfb dbus-x11
           python3 -m venv --system-site-packages .venv
           .venv/bin/pip install pywebview pyinstaller
           echo "PY=.venv/bin/python" >> "$GITHUB_ENV"
@@ -86,7 +86,9 @@ jobs:
           W=$($PY -c "import tempfile; print(tempfile.mkdtemp())")
           $PY tests/make_fixture.py "$W/suite/fx"
           case "${{ matrix.name }}" in
-            linux)   EXE=dist/FileTriage/FileTriage; RUN="xvfb-run -a" ;;
+            # Linux CI has no GPU and no user namespaces (WebKit's sandbox needs them): these switches are for this test only
+            linux)   EXE=dist/FileTriage/FileTriage; RUN="xvfb-run -a dbus-run-session --"
+                     export WEBKIT_DISABLE_COMPOSITING_MODE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 LIBGL_ALWAYS_SOFTWARE=1 ;;
             windows) EXE=dist/FileTriage/FileTriage.exe; RUN="" ;;
             macos)   EXE=dist/FileTriage.app/Contents/MacOS/FileTriage; RUN="" ;;
           esac

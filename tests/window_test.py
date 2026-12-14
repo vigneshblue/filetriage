@@ -26,6 +26,8 @@ checks = [
     ("keyboard focus stays on the list", r.get("focus") == "list"),
     ("no errors", "error" not in r),
 ]
+if "error" in r:
+    print("  app output:\n" + (p.stderr or p.stdout)[-2000:])
 for name, ok in checks:
     print(("  PASS " if ok else "  FAIL ") + name + ("" if ok else f"   -> {r}"))
 ok = sum(c[1] for c in checks)
