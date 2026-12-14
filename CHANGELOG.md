@@ -8,7 +8,7 @@ Times are IST (+05:30). Elapsed time is measured from the first request (2026-12
 Request: Make an app icon and use it.
 
 - New icon: blue folder with a check mark on a dark rounded square (`packaging/icon.svg`, plus `icon.png`, `icon.ico`, `icon.icns`)
-- Used for the Windows .exe, the macOS app (the build recipe also now sets it on the .app), the Linux window, the app's browser tab and the website (logo, tab icon, phone home-screen icon)
+- Used for the Windows .exe, the macOS app (the build recipe also now sets it on the .app), the app's browser tab and the website (logo, tab icon, phone home-screen icon)
 
 ## 2026-12-14 — Website images fixed
 

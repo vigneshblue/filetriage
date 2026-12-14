@@ -48,9 +48,7 @@ def run(folder=None):
         return True
 
     window.events.closing += on_closing
-    icon = os.path.join(server.UI_DIR, "icon.png")  # used by Linux window managers; Windows/macOS take it from the built app
-    opts = {"private_mode": True, "icon": icon} if os.path.exists(icon) else {"private_mode": True}
-    webview.start(_selftest, (window, selftest), **opts) if selftest else webview.start(**opts)
+    webview.start(_selftest, (window, selftest), private_mode=True) if selftest else webview.start(private_mode=True)
     srv.shutdown()
 
 
