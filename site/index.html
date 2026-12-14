@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FileTriage — clear out a messy folder</title>
+<meta name="description" content="Go through a messy folder with the arrow keys: every file previews instantly, you see when it was changed and how big it is, then delete, move or rename it. Free and open source for Windows, macOS and Linux.">
+<meta property="og:title" content="FileTriage — clear out a messy folder">
+<meta property="og:description" content="See every file, decide, clear the clutter. Free and open source for Windows, macOS and Linux.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://vigneshblue.github.io/filetriage/">
+<meta property="og:image" content="https://vigneshblue.github.io/filetriage/img/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M3 8a3 3 0 0 1 3-3h6l3 3h11a3 3 0 0 1 3 3v13a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z' fill='%237a9bf0'/%3E%3Cpath d='M10 17l4 4 8-8' stroke='%23fff' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#f7f7f9;--panel:#ffffff;--line:#e2e3e9;--text:#17181c;--muted:#5d5f6b;
+  --accent:#2f5fd0;--accent-ink:#ffffff;--accent-soft:#e3eafb;--green:#1c8048;--shadow:0 20px 60px -20px rgba(20,25,50,.25);
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#121215;--panel:#1b1b20;--line:#2c2d35;--text:#ececf1;--muted:#a0a1ad;
+    --accent:#7a9bf0;--accent-ink:#0f1220;--accent-soft:#232c45;--green:#62d394;--shadow:0 24px 70px -20px rgba(0,0,0,.7)}
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent)}
+img{max-width:100%;display:block}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+kbd{font:12px ui-monospace,Menlo,Consolas,monospace;padding:2px 6px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--panel);white-space:nowrap}
+
+/* nav */
+nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 85%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:20px;height:60px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;color:var(--text);text-decoration:none;margin-right:auto}
+.brand svg{width:28px;height:28px}
+nav a.l{color:var(--muted);text-decoration:none;font-size:15px}nav a.l:hover{color:var(--text)}
+@media (max-width:640px){nav a.l.opt{display:none}}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;gap:10px;padding:13px 22px;border-radius:10px;font-weight:600;font-size:16px;text-decoration:none;border:1px solid transparent;transition:transform .1s,filter .15s}
+.btn:hover{filter:brightness(1.08)}.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--accent);color:var(--accent-ink)}
+.btn.ghost{border-color:var(--line);color:var(--text);background:var(--panel)}
+.btn svg{width:20px;height:20px}
+
+/* hero */
+.hero{padding:72px 0 40px;text-align:center}
+.pill{display:inline-block;font-size:13px;font-weight:600;color:var(--green);border:1px solid currentColor;border-radius:999px;padding:3px 12px;margin-bottom:22px}
+h1{font-size:clamp(34px,6vw,60px);line-height:1.08;letter-spacing:-.02em;margin:0 auto 18px;max-width:820px}
+.lead{font-size:clamp(17px,2.2vw,20px);color:var(--muted);max-width:680px;margin:0 auto 32px}
+.cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.note{margin-top:14px;font-size:14px;color:var(--muted)}
+.shot{margin:52px auto 0;border-radius:14px;overflow:hidden;border:1px solid var(--line);box-shadow:var(--shadow);background:var(--panel)}
+.shot .bar{display:flex;gap:7px;padding:11px 14px;border-bottom:1px solid var(--line)}
+.shot .bar i{width:11px;height:11px;border-radius:50%;background:var(--line)}
+
+/* sections */
+section{padding:72px 0}
+h2{font-size:clamp(26px,3.6vw,38px);letter-spacing:-.015em;line-height:1.15;margin:0 0 12px}
+.sub{color:var(--muted);font-size:18px;max-width:640px;margin:0 0 40px}
+.center{text-align:center}.center .sub{margin-left:auto;margin-right:auto}
+
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:26px}
+.step b{display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:var(--accent-soft);color:var(--accent);margin-bottom:14px}
+.step h3{margin:0 0 6px;font-size:19px}.step p{margin:0;color:var(--muted)}
+
+.feature{display:grid;grid-template-columns:1fr 1.35fr;gap:48px;align-items:center;margin-bottom:72px}
+.feature:last-child{margin-bottom:0}
+.feature.flip{grid-template-columns:1.35fr 1fr}.feature.flip .txt{order:2}
+.feature h3{font-size:clamp(22px,2.8vw,28px);margin:0 0 10px;letter-spacing:-.01em;line-height:1.2}
+.feature p{color:var(--muted);margin:0 0 12px}
+.feature ul{margin:0;padding-left:20px;color:var(--muted)}.feature li{margin:4px 0}
+.feature img{border-radius:12px;border:1px solid var(--line);box-shadow:var(--shadow)}
+
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px}
+.card h3{margin:0 0 6px;font-size:17px}.card p{margin:0;color:var(--muted);font-size:15px}
+.card .ic{font-size:22px;margin-bottom:8px}
+
+.keys{display:grid;grid-template-columns:repeat(2,1fr);gap:0 40px;max-width:820px;margin:0 auto}
+.keys div{display:flex;justify-content:space-between;gap:16px;padding:11px 0;border-bottom:1px solid var(--line);font-size:15px}
+.keys span{color:var(--muted)}
+
+/* downloads */
+#download{background:var(--panel);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.dl{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;text-align:left}
+.os{border:1px solid var(--line);border-radius:14px;padding:26px;background:var(--bg);display:flex;flex-direction:column}
+.os.here{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.os h3{margin:0 0 2px;font-size:20px;display:flex;align-items:center;gap:10px}
+.os h3 small{font-size:12px;font-weight:600;color:var(--accent);margin-left:auto}
+.os .req{color:var(--muted);font-size:14px;margin:0 0 18px}
+.os .btn{justify-content:center;margin-bottom:18px}
+.os ol{margin:0;padding-left:20px;font-size:14px;color:var(--muted)}.os li{margin:5px 0}
+.os code{font-size:12.5px;background:var(--panel);border:1px solid var(--line);padding:1px 5px;border-radius:4px;word-break:break-all}
+.after{margin-top:28px;font-size:15px;color:var(--muted)}
+
+footer{padding:40px 0;color:var(--muted);font-size:14px}
+footer .wrap{display:flex;gap:20px;flex-wrap:wrap;justify-content:space-between}
+footer a{color:var(--muted)}
+
+@media (max-width:900px){
+  .steps,.grid,.dl{grid-template-columns:1fr}
+  .feature,.feature.flip{grid-template-columns:1fr;gap:24px}.feature.flip .txt{order:0}
+  .keys{grid-template-columns:1fr}
+  section{padding:56px 0}.hero{padding-top:48px}
+}
+</style>
+</head>
+<body>
+
+<nav><div class="wrap">
+  <a class="brand" href="#"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 8a3 3 0 0 1 3-3h6l3 3h11a3 3 0 0 1 3 3v13a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z" fill="#7a9bf0"/><path d="M10 17l4 4 8-8" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>FileTriage</a>
+  <a class="l opt" href="#features">Features</a>
+  <a class="l opt" href="#safe">Safety</a>
+  <a class="l" href="#download">Download</a>
+  <a class="l" href="https://github.com/vigneshblue/filetriage">GitHub</a>
+</div></nav>
+
+<header class="hero"><div class="wrap">
+  <span class="pill">Free &amp; open source · Windows · macOS · Linux</span>
+  <h1>Clear out a messy folder, one file at a time.</h1>
+  <p class="lead">Years of downloads, odd names, files you don't recognise. FileTriage shows each one instantly as you press ↓, with when it was changed and how big it is. Keep it, move it, or delete it, and on to the next.</p>
+  <div class="cta">
+    <a class="btn primary" id="heroDl" href="#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg><span>Download for free</span></a>
+    <a class="btn ghost" href="https://github.com/vigneshblue/filetriage">View source on GitHub</a>
+  </div>
+  <p class="note" id="heroNote">No account, no ads, nothing uploaded. Your files never leave your computer.</p>
+  <div class="shot"><div class="bar"><i></i><i></i><i></i></div>
+    <img src="img/main.webp" width="1200" height="700" alt="FileTriage: a Downloads folder listed on the left with dates, and the selected meeting notes previewed on the right">
+  </div>
+</div></header>
+
+<section><div class="wrap">
+  <div class="center"><h2>Three keys and you're done</h2><p class="sub">No menus to learn. Go down the list and make a call on each file.</p></div>
+  <div class="steps">
+    <div class="step"><b>1</b><h3>See it</h3><p>Press <kbd>↓</kbd>. The file opens on the right straight away, whether it's a document, photo, PDF, video or code.</p></div>
+    <div class="step"><b>2</b><h3>Decide</h3><p>Its date, how long ago that was and its size sit next to the name. Today's changes are in green.</p></div>
+    <div class="step"><b>3</b><h3>Clear it</h3><p><kbd>Del</kbd> sends it to the Trash, <kbd>M</kbd> moves it, <kbd>F2</kbd> renames it. Made a mistake? <kbd>Ctrl+Z</kbd>.</p></div>
+  </div>
+</div></section>
+
+<section id="features" style="padding-top:24px"><div class="wrap">
+  <div class="feature">
+    <div class="txt"><h3>Preview almost anything, instantly</h3>
+      <p>Text and code, web pages, images, SVG, PDFs (with a built-in viewer), audio and video, right next to the list. No opening and closing apps to find out what a file is.</p>
+      <p>Text files can be edited in place too, and saving never overwrites changes made by another program.</p></div>
+    <img src="img/pdf.webp" width="1200" height="700" loading="lazy" alt="A PDF invoice previewed next to the file list">
+  </div>
+  <div class="feature flip">
+    <div class="txt"><h3>Move or delete many at once</h3>
+      <p>Tick items with <kbd>Space</kbd>, <kbd>Shift</kbd>+arrows or a click, and see their total size. Then move them all together, or delete them all with one press.</p>
+      <ul><li>Recent destinations, folders nearby, or type any path (<kbd>Tab</kbd> completes)</li><li>Create a new folder on the way</li><li>Never overwrites: if a name is taken, choose Skip or Keep both</li></ul></div>
+    <img src="img/move.webp" width="1200" height="700" loading="lazy" alt="Moving two selected files: a list of destination folders">
+  </div>
+  <div class="feature">
+    <div class="txt"><h3>Find what's taking the space</h3>
+      <p>Select a folder to see its total size. When you need it, <b>Sort ▾</b> puts the list in order by name, date or size, with folder sizes measured in the background.</p>
+      <p>Sorting is off until you ask for it, and ✕ puts everything back the way it was.</p></div>
+    <img src="img/size.webp" width="1200" height="700" loading="lazy" alt="The list sorted by size, largest first, with sizes for folders and files">
+  </div>
+  <div class="feature flip">
+    <div class="txt"><h3>Dark by default, light if you like</h3>
+      <p>One click switches themes, and FileTriage remembers your choice. Expand folders in place to look inside without losing your spot, then <b>Collapse all</b> when you're done.</p></div>
+    <img src="img/light.webp" width="1200" height="700" loading="lazy" alt="The light theme with an image previewed">
+  </div>
+</div></section>
+
+<section id="safe" style="padding-top:24px"><div class="wrap">
+  <div class="center"><h2>Deleting is never scary</h2><p class="sub">FileTriage is built so a slip of the finger can always be undone.</p></div>
+  <div class="grid">
+    <div class="card"><div class="ic">🗑</div><h3>Always to the Trash</h3><p>Deleted files go to your system Trash or Recycle Bin. Never permanently. If something can't go to the Trash, the delete is refused.</p></div>
+    <div class="card"><div class="ic">↩</div><h3>Undo, then restore</h3><p>Undo brings deletes and moves back for 10 seconds. After that, the 🗑 list shows what's still in the Trash and restores it.</p></div>
+    <div class="card"><div class="ic">🛡</div><h3>Nothing overwritten</h3><p>Moves never replace an existing file. Moving to another drive copies first, and removes the original only once the copy is complete.</p></div>
+    <div class="card"><div class="ic">🔒</div><h3>Stays on your computer</h3><p>No account, no tracking, no uploads. FileTriage only listens on your own machine, behind a key that changes every launch.</p></div>
+    <div class="card"><div class="ic">🏠</div><h3>Guards the important places</h3><p>It won't rename, move or delete drive roots, top-level system folders or your home folder itself.</p></div>
+    <div class="card"><div class="ic">❤</div><h3>Free, for good</h3><p>Every feature is free and open source under the MIT license. No Pro version, no trial, no catch.</p></div>
+  </div>
+</div></section>
+
+<section style="padding-top:24px"><div class="wrap">
+  <div class="center"><h2>Keyboard first</h2><p class="sub">The mouse works too, but your hands never need to leave the keys.</p></div>
+  <div class="keys">
+    <div><span>Move through files</span><span><kbd>↑</kbd> <kbd>↓</kbd></span></div>
+    <div><span>Tick an item, go to the next</span><kbd>Space</kbd></div>
+    <div><span>Expand / collapse a folder</span><span><kbd>→</kbd> <kbd>←</kbd></span></div>
+    <div><span>Move to another folder</span><kbd>M</kbd></div>
+    <div><span>Open a folder</span><kbd>Enter</kbd></div>
+    <div><span>Rename</span><kbd>F2</kbd></div>
+    <div><span>Up one folder</span><kbd>Backspace</kbd></div>
+    <div><span>Move to Trash (press twice)</span><kbd>Del</kbd></div>
+    <div><span>List ⇄ preview</span><kbd>Tab</kbd></div>
+    <div><span>Undo delete or move</span><kbd>Ctrl+Z</kbd></div>
+  </div>
+</div></section>
+
+<section id="download"><div class="wrap">
+  <div class="center"><h2>Download FileTriage</h2><p class="sub">Free for Windows, macOS and Linux. Nothing to install: unzip it and run.</p></div>
+  <div class="dl">
+    <div class="os" data-os="windows">
+      <h3>Windows <small hidden>Your system</small></h3><p class="req">Windows 10 or 11, 64-bit</p>
+      <a class="btn primary" href="https://github.com/vigneshblue/filetriage/releases/latest/download/FileTriage-windows-x64.zip">Download .zip</a>
+      <ol><li>Unzip the download.</li><li>Open the <code>FileTriage</code> folder and run <code>FileTriage.exe</code>.</li><li>If Windows says it protected your PC, click <b>More info → Run anyway</b>.</li></ol>
+    </div>
+    <div class="os" data-os="mac">
+      <h3>macOS <small hidden>Your system</small></h3><p class="req">Apple silicon Macs (M1 or newer)</p>
+      <a class="btn primary" href="https://github.com/vigneshblue/filetriage/releases/latest/download/FileTriage-macos-arm64.zip">Download .zip</a>
+      <ol><li>Unzip it and move <code>FileTriage.app</code> to Applications.</li><li>Open it. If macOS can't verify it, go to <b>System Settings → Privacy &amp; Security</b> and click <b>Open Anyway</b>.</li><li>Older macOS: right-click the app → <b>Open</b> → <b>Open</b>.</li></ol>
+    </div>
+    <div class="os" data-os="linux">
+      <h3>Linux <small hidden>Your system</small></h3><p class="req">64-bit, a recent desktop (e.g. Ubuntu 24.04)</p>
+      <a class="btn primary" href="https://github.com/vigneshblue/filetriage/releases/latest/download/FileTriage-linux-x64.tar.gz">Download .tar.gz</a>
+      <ol><li>Extract it: <code>tar xzf FileTriage-linux-x64.tar.gz</code></li><li>Run <code>FileTriage/FileTriage</code>.</li><li>Needs WebKitGTK, which most desktops have. On Ubuntu/Debian: <code>sudo apt install gir1.2-webkit2-4.1</code></li></ol>
+    </div>
+  </div>
+  <p class="after center">The apps aren't code-signed yet, which is why your system asks first. You can check every line on <a href="https://github.com/vigneshblue/filetriage">GitHub</a>, or <a href="https://github.com/vigneshblue/filetriage#run-from-source">run it from source</a> with Python.<br>
+  <a href="https://github.com/vigneshblue/filetriage/releases">All releases and what changed</a></p>
+</div></section>
+
+<footer><div class="wrap">
+  <span>FileTriage · Free and open source under the MIT license</span>
+  <span><a href="https://github.com/vigneshblue/filetriage">Source</a> · <a href="https://github.com/vigneshblue/filetriage/issues">Report a problem</a> · <a href="https://github.com/vigneshblue/filetriage/blob/main/CHANGELOG.md">Changelog</a></span>
+</div></footer>
+
+<script>
+// Point the main button at the right download for this computer
+(function(){
+  var p=((navigator.userAgentData&&navigator.userAgentData.platform)||navigator.platform||navigator.userAgent||"").toLowerCase();
+  var os=/win/.test(p)?"windows":/mac|iphone|ipad/.test(p)?"mac":/linux|x11/.test(p)&&!/android/.test(navigator.userAgent.toLowerCase())?"linux":null;
+  if(!os)return;
+  var card=document.querySelector('.os[data-os="'+os+'"]');if(!card)return;
+  card.classList.add("here");card.querySelector("small").hidden=false;
+  var b=document.getElementById("heroDl");
+  b.href=card.querySelector("a.btn").href;
+  b.querySelector("span").textContent="Download for "+(os==="mac"?"macOS":os==="windows"?"Windows":"Linux");
+  document.getElementById("heroNote").innerHTML='Free, no account. <a href="#download">Other systems and install steps</a>';
+})();
+</script>
+</body>
+</html>

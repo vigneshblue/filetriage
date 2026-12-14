@@ -3,6 +3,14 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-14 — Website and stable download links
+
+Request: Add a website with downloads, published through GitHub Pages.
+
+- New site in `site/` (screenshots, per-OS download buttons that detect your system), deployed by `.github/workflows/pages.yml` whenever it changes
+- Release files no longer carry the version in their name (`FileTriage-linux-x64.tar.gz`, `FileTriage-windows-x64.zip`, `FileTriage-macos-arm64.zip`), so `/releases/latest/download/<name>` always gives the newest build
+- README links to the website and the direct downloads; clearer macOS first-launch steps
+
 ## 2026-12-14 15:09:49 (+23:20:51) — Plainer dates, time/size column, clearer light-mode selection, path shown once
 
 Request: Only today's dates in colour; all others plain grey. Hide the time in the list, but show it when sorting

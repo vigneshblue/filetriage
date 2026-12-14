@@ -92,15 +92,16 @@ jobs:
           esac
           $RUN $PY tests/window_test.py --exe "$EXE" "$W/suite/fx" "$W/state"
 
+      # File names carry no version, so .../releases/latest/download/<name> (used by the website) always
+      # gets the newest release; the release itself is named after the tag.
       - name: Package
         shell: bash
         run: |
-          V="${GITHUB_REF_NAME}"
           cd dist
           case "${{ matrix.name }}" in
-            linux)   tar czf "../FileTriage-$V-linux-x64.tar.gz" FileTriage ;;
-            windows) 7z a -tzip "../FileTriage-$V-windows-x64.zip" FileTriage > /dev/null ;;
-            macos)   ditto -c -k --keepParent FileTriage.app "../FileTriage-$V-macos.zip" ;;
+            linux)   tar czf ../FileTriage-linux-x64.tar.gz FileTriage ;;
+            windows) 7z a -tzip ../FileTriage-windows-x64.zip FileTriage > /dev/null ;;
+            macos)   ditto -c -k --keepParent FileTriage.app ../FileTriage-macos-arm64.zip ;;
           esac
 
       - name: Attach to the GitHub Release

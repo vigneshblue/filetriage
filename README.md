@@ -2,6 +2,8 @@
 
 **Go through a messy folder: see every file, decide, clear the clutter.**
 
+**Website and downloads: <https://vigneshblue.github.io/filetriage/>**
+
 You have a folder full of files you don't recognise: odd names, mixed types, years of leftovers. FileTriage lets you go through it with just the arrow keys. Each file previews instantly on the right, whether it's text, code, a web page, an image, a PDF, audio or video. You see when it was last changed and how big it is, decide whether it's needed, then rename it, move it to another folder or delete it on the spot and move on.
 
 Deleting is never scary. Everything goes to your system Trash or Recycle Bin. **Undo** (or Ctrl+Z) brings it back within 10 seconds (a Move can be undone the same way), and the 🗑 list shows what you've deleted that is still in the Trash, with date and time, so you can restore it later.
@@ -49,17 +51,17 @@ Free and open source (MIT). Runs entirely on your computer. Nothing is uploaded 
 
 ## Download
 
-Get the latest version from the **[Releases](../../releases)** page:
+Download from the **[website](https://vigneshblue.github.io/filetriage/#download)** or the **[Releases](../../releases)** page:
 
 | System | File | How to start |
 |---|---|---|
-| Windows 10/11 | `FileTriage-…-windows-x64.zip` | Unzip, run `FileTriage.exe` |
-| macOS | `FileTriage-…-macos.zip` | Unzip, move `FileTriage.app` to Applications, open it |
-| Linux (x64) | `FileTriage-…-linux-x64.tar.gz` | Extract, run `FileTriage/FileTriage` |
+| Windows 10/11 | [`FileTriage-windows-x64.zip`](../../releases/latest/download/FileTriage-windows-x64.zip) | Unzip, run `FileTriage.exe` |
+| macOS (Apple silicon) | [`FileTriage-macos-arm64.zip`](../../releases/latest/download/FileTriage-macos-arm64.zip) | Unzip, move `FileTriage.app` to Applications, open it |
+| Linux (x64) | [`FileTriage-linux-x64.tar.gz`](../../releases/latest/download/FileTriage-linux-x64.tar.gz) | Extract, run `FileTriage/FileTriage` |
 
 **First launch warnings:** the builds aren't code-signed yet, so your system may warn you.
 - **Windows:** click *More info → Run anyway*.
-- **macOS:** right-click the app → *Open* → *Open*.
+- **macOS:** open it once, then *System Settings → Privacy & Security → Open Anyway* (older macOS: right-click the app → *Open* → *Open*).
 - **Linux:** needs a desktop with GTK 3 and WebKitGTK, which most have. On Ubuntu/Debian: `sudo apt install gir1.2-webkit2-4.1`.
 
 ## Run from source
@@ -88,7 +90,7 @@ tests/run.sh          # all tests: path helpers, server, browser (headless Chrom
 tests/run.sh api      # quick server tests
 ```
 
-See [tests/README.md](tests/README.md). Every push runs the tests on Linux, Windows and macOS (GitHub Actions). Pushing a version tag (`git tag v0.1.0 && git push --tags`) also builds all three apps, self-tests each build, and publishes them as a Release. [CHANGELOG.md](CHANGELOG.md) lists every change.
+See [tests/README.md](tests/README.md). Every push runs the tests on Linux, Windows and macOS (GitHub Actions). Pushing a version tag (`git tag v0.1.0 && git push --tags`) also builds all three apps, self-tests each build, and publishes them as a Release. The website in `site/` is published to GitHub Pages whenever it changes. [CHANGELOG.md](CHANGELOG.md) lists every change.
 
 Build locally with `pyinstaller packaging/filetriage.spec` (output in `dist/`).
 
