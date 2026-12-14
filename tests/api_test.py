@@ -203,12 +203,12 @@ try:
     finally:
         mod.os.scandir = orig_scandir
 
-    # ---------- settings: sort ----------
-    check("settings: sort and direction saved", post("/api/settings", {"sort": "date", "desc": True})[0] == 200 and mod.settings_read()["sort"] == "date" and mod.settings_read()["desc"] is True)
-    check("settings: invalid sort ignored", post("/api/settings", {"sort": "colour"})[1].get("sort") == "date")
+    # ---------- settings: recent Move folders, 🗑 list last seen ----------
+    check("settings: when the 🗑 list was last seen is saved", post("/api/settings", {"seen": "2026-12-14T10:00:00"})[1].get("seen") == "2026-12-14T10:00:00")
+    check("settings: sort is not saved (no sorting by default)", "sort" not in post("/api/settings", {"sort": "date"})[1])
     page = get("/", raw=True)[2].decode()
-    check("page gets saved settings (sort, recent folders)", '"sort": "date"' in page and json.dumps(J("dest")) in page)
-    post("/api/settings", {"sort": "name", "desc": False})
+    check("page gets saved settings (recent folders, seen)", '"seen": "2026-12-14T10:00:00"' in page and json.dumps(J("dest")) in page)
+    post("/api/settings", {"seen": ""})
 
     # ---------- delete / log / restore ----------
     if HAS_LINK:

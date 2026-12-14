@@ -103,8 +103,7 @@ def _state_dir():
 
 LOG_FILE = os.path.join(_state_dir(), "deleted.json")
 SETTINGS_FILE = os.path.join(_state_dir(), "settings.json")
-DEFAULT_SETTINGS = {"theme": "dark", "sort": "name", "desc": False, "recent": []}
-SORT_KEYS = ("name", "date", "size")
+DEFAULT_SETTINGS = {"theme": "dark", "recent": [], "seen": ""}  # seen: newest deletion already shown in the 🗑 list
 
 
 def settings_read():
@@ -123,10 +122,8 @@ def settings_write(changes):
         s = settings_read()
         if changes.get("theme") in ("dark", "light"):
             s["theme"] = changes["theme"]
-        if changes.get("sort") in SORT_KEYS:
-            s["sort"] = changes["sort"]
-        if isinstance(changes.get("desc"), bool):
-            s["desc"] = changes["desc"]
+        if isinstance(changes.get("seen"), str):
+            s["seen"] = changes["seen"][:32]
         if isinstance(changes.get("recent"), list):  # only set by remember_dest()
             s["recent"] = [r for r in changes["recent"] if isinstance(r, str)][:8]
         os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)

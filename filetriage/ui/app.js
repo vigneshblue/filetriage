@@ -4,7 +4,7 @@ const T=FT.token,START=FT.start,HOME=FT.home,SET=FT.settings||{};
 let cwd="",items=[],sel=null,anchor=null;const kids=new Map(),open=new Set();
 const marked=new Map();  // selected (ticked) items: path -> item; Delete and Move act on these
 const stats=new Map(),inflight=new Map();  // folder sizes/summaries: path -> result (from /api/dirstats)
-let sortKey=SET.sort||"name",sortDesc=!!SET.desc,recent=SET.recent||[];
+let sortKey=null,sortDesc=false,recent=SET.recent||[],seen=SET.seen||"";  // no sorting until asked for
 const $=id=>document.getElementById(id);
 const api=(path,params)=>fetch(path+"?"+new URLSearchParams({t:T,...params})).then(r=>r.json());
 const post=(path,body)=>fetch(path,{method:"POST",headers:{"X-Token":T,"Content-Type":"application/json"},body:JSON.stringify(body)}).then(r=>r.json());
@@ -49,20 +49,21 @@ async function refresh(){await load(cwd,true);
 async function toggle(i,want){const isOpen=open.has(i.path);if(want===isOpen)return;
  if(isOpen){open.delete(i.path);if(sel&&isInside(sel,i.path)){const it=findRow(i.path);if(it)select(it.i)}render();return}
  const r=await fetchDir(i.path);if(r.error)return toast(r.error);kids.set(i.path,r.items);open.add(i.path);render();pump()}
-// ----- sorting: folders always first, then by name / date / size -----
+// ----- sorting: off by default (folders first, then A to Z). "Sort ▾" opens the choices; ✕ goes back to normal -----
 const SORT_DESC_FIRST={name:false,date:true,size:true};
 const SORT_SAY={name:["A to Z","Z to A"],date:["oldest first","newest first"],size:["smallest first","largest first"]};
 const sizeOf=i=>i.dir?((stats.get(i.path)||{}).size??-1):i.size;
 function sorted(list){const dir=sortDesc?-1:1,byName=(a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:"base"});
  const cmp={name:byName,date:(a,b)=>a.mtime-b.mtime,size:(a,b)=>sizeOf(a)-sizeOf(b)}[sortKey]||byName;
- return [...list].sort((a,b)=>(b.dir-a.dir)||dir*cmp(a,b)||byName(a,b))}
-function showSort(){document.querySelectorAll("#sortbar button").forEach(b=>{const on=b.dataset.k===sortKey;
+ return [...list].sort((a,b)=>(b.dir-a.dir)||(sortKey?dir:1)*cmp(a,b)||byName(a,b))}
+function showSort(){document.querySelectorAll("#sortOpts button[data-k]").forEach(b=>{const on=b.dataset.k===sortKey;
  b.className=on?"on":"";b.textContent=b.dataset.label+(on?(sortDesc?" ↓":" ↑"):"");
  b.title=on?"Sorted "+SORT_SAY[b.dataset.k][+sortDesc]+" — click to reverse":"Sort by "+b.dataset.label.toLowerCase()})}
-function setSort(k,desc){sortKey=k;sortDesc=desc;showSort();post("/api/settings",{sort:k,desc});render();pump()}
-document.querySelectorAll("#sortbar button").forEach(b=>b.onclick=()=>{const k=b.dataset.k;setSort(k,k===sortKey?!sortDesc:SORT_DESC_FIRST[k]);focusList()});
-function cycleSort(){const ks=Object.keys(SORT_DESC_FIRST),k=ks[(ks.indexOf(sortKey)+1)%ks.length];setSort(k,SORT_DESC_FIRST[k]);
- toast("Sorted by "+k+", "+SORT_SAY[k][+sortDesc])}
+function setSort(k,desc){sortKey=k;sortDesc=desc;showSort();render();pump()}
+function sortMenu(show){$("sortOpts").hidden=!show;$("sortOpen").hidden=show;if(!show&&sortKey)setSort(null,false)}
+$("sortOpen").onclick=()=>{sortMenu(true);focusList()};
+$("sortClear").onclick=()=>{sortMenu(false);focusList()};
+document.querySelectorAll("#sortOpts button[data-k]").forEach(b=>b.onclick=()=>{const k=b.dataset.k;setSort(k,k===sortKey?!sortDesc:SORT_DESC_FIRST[k]);focusList()});
 // flattened tree in display order: [{i, depth}]
 function rows(){const f=$("filter").value.toLowerCase(),h=$("hidden").checked,out=[];
  const walk=(list,depth)=>{for(const i of sorted(list)){if(!h&&i.hidden)continue;
@@ -82,7 +83,7 @@ function render(){const ul=$("list");ul.replaceChildren();
    el("span",{className:"ic",textContent:m?"☑":i.dir?(isOpen?"📂":"📁"):"📄",title:m?"Selected (Space to untick)":""}),
    el("span",{className:"n",textContent:i.name}),
    el("span",{className:"d"+(i.mtime?" "+age(i.mtime):""),textContent:rowDate(i.mtime),title:i.mtime?fmtDate(i.mtime)+" · "+ago(i.mtime)+"\n"+AGE_LABEL[age(i.mtime)]:""}),
-   el("span",{className:"s",textContent:i.dir?(st&&!st.error?fmt(st.size):""):fmt(i.size),title:i.dir&&st&&!st.error?plural(st.files,"file")+" inside":""})]);
+   el("span",{className:"s",textContent:i.dir?(sortKey==="size"&&st&&!st.error?fmt(st.size):""):fmt(i.size)})]);
   li.onclick=e=>{if(e.ctrlKey||e.metaKey){toggleMark(i);select(i,true);focusList();return}
    if(e.shiftKey&&anchor){markRange(anchor,i.path);select(i,true);focusList();return}
    select(i);focusList()};
@@ -155,7 +156,7 @@ async function showPdf(c,url,path){
  }catch(e){if(sel===path)c.replaceChildren(el("div",{className:"empty",textContent:"Couldn't open this PDF"+(e&&e.name==="PasswordException"?" (it's password-protected).":".")}))}}
 const dateChip=t=>el("span",{className:"chip date "+age(t),title:"Last modified · "+AGE_LABEL[age(t)],textContent:"🕒 "+fmtDate(t)+" · "+ago(t)});
 async function select(i,keepAnchor){if(editing){if(busy())return;closeEditor(true)}closePdf();sel=i.path;if(!keepAnchor)anchor=i.path;overFrame=false;$("btnEdit").hidden=true;render();const t=$("title");t.className="";
- t.replaceChildren(el("span",{className:"fname",textContent:i.name,title:i.path}),i.mtime?dateChip(i.mtime):null,el("span",{className:"chip sz",textContent:i.dir?"📁 …":fmt(i.size)}));
+ t.replaceChildren(el("span",{className:"fname",textContent:i.name,title:i.path}),i.mtime?dateChip(i.mtime):null,el("span",{className:"chip sz",textContent:i.dir?"…":fmt(i.size)}));
  updateButtons();const c=$("content");
  c.className="";c.scrollTop=0;if(i.dir)return showFolder(i);
  const r=await api("/api/preview",{p:i.path});if(sel!==i.path)return;
@@ -177,39 +178,13 @@ async function select(i,keepAnchor){if(editing){if(busy())return;closeEditor(tru
   c.replaceChildren(m)}
  else c.replaceChildren(el("div",{className:"empty",textContent:"Binary file ("+(r.mime||"unknown type")+") — no preview."}));
  if((r.kind==="text"||r.kind==="html")&&!r.truncated){const b=$("btnEdit");b.hidden=false;b.onclick=()=>openEditor(i,r)}}
-// ----- folder preview: size, counts, newest/oldest file, largest files -----
-const FOLDER_HINT="→ expands it here · Enter opens it · sizes include hidden files";
-function showFolder(i){const c=$("content"),chip=$("title").querySelector(".chip.sz");
- const paint=s=>{if(sel!==i.path)return;
-  chip.textContent=s.error?"📁 folder":"📁 "+fmt(s.size)+" · "+plural(s.files,"file");c.replaceChildren(folderPane(i,s))};
+// ----- folder: its total size goes in the header, next to its name -----
+function showFolder(i){const c=$("content"),chip=$("title").querySelector(".chip.sz");chip.title="Total size of everything inside";
+ c.replaceChildren(el("div",{className:"empty",textContent:"Folder — click ▸ (or press →) to expand it here, double-click (or Enter) to open it."}));
+ const paint=s=>{if(sel===i.path)chip.textContent=s.error?"folder":fmt(s.size)};
  const s=stats.get(i.path);
  if(s&&Date.now()-s.at<60000)return paint(s);  // measured in the last minute: show it straight away
- chip.textContent="📁 calculating…";
- c.replaceChildren(el("div",{className:"fstats"},[el("div",{className:"calc",textContent:"Calculating the size of “"+i.name+"”…"}),el("div",{className:"hint",textContent:FOLDER_HINT})]));
- stats.delete(i.path);measure(i.path,"sel").then(r=>{if(r){paint(r);render();updateSelBar()}})}
-function folderPane(i,s){
- if(s.error)return el("div",{className:"empty",textContent:"Couldn't read this folder: "+s.error});
- const rel=p=>{const d=parentOf(p);return d===i.path?"":"in "+d.slice(i.path.length+(i.path.endsWith(SEP)?0:1))};
- const card=(k,v)=>el("div",{className:"card"},[el("div",{className:"k",textContent:k}),el("div",{className:"v",textContent:v})]);
- const fline=(label,f)=>f&&el("div",{className:"fline",title:"Show "+f.path,onclick:()=>reveal(f.path)},[el("span",{className:"k",textContent:label}),
-  el("span",{className:"fn"},[baseName(f.path),el("span",{className:"fd",textContent:"  "+rel(f.path)})]),el("span",{className:"d "+age(f.mtime),textContent:fmtDate(f.mtime)+" · "+ago(f.mtime)})]);
- return el("div",{className:"fstats"},[
-  el("div",{className:"cards"},[card("Total size",fmt(s.size)),card("Files",num(s.files)),card("Folders",num(s.folders))]),
-  s.partial&&el("div",{className:"note",textContent:"⚠ Stopped after 60 seconds: the folder is very large, so these numbers are only part of it."}),
-  s.unreadable?el("div",{className:"note",textContent:"⚠ "+plural(s.unreadable,"folder")+" inside couldn't be read (no permission), so "+(s.unreadable===1?"it isn't":"they aren't")+" counted."}):null,
-  !s.files&&el("div",{className:"calc",textContent:s.folders?"No files here, only empty folders.":"This folder is empty."}),
-  fline("Newest file",s.newest),s.files>1&&fline("Oldest file",s.oldest),
-  s.largest.length>0&&el("h4",{textContent:"Largest files"}),
-  s.largest.length>0&&el("ol",{className:"big"},s.largest.map(f=>el("li",{title:"Show "+f.path,onclick:()=>reveal(f.path)},[
-   el("span",{className:"fn"},[baseName(f.path),el("div",{className:"fd",textContent:rel(f.path)||"in this folder"})]),
-   el("span",{className:"d "+age(f.mtime),textContent:rowDate(f.mtime)}),el("span",{className:"fs",textContent:fmt(f.size)})]))),
-  el("div",{className:"hint",textContent:FOLDER_HINT})])}
-// show a file deep inside the current view by expanding the folders on the way to it
-async function reveal(p){if(editing&&busy())return;if(!isInside(p,cwd))return showPath(p);$("filter").value="";
- const chain=[];for(let q=parentOf(p);q&&q!==cwd;q=parentOf(q))chain.unshift(q);
- for(const q of chain)if(!open.has(q)){const r=await fetchDir(q);if(r.error)return toast(r.error);kids.set(q,r.items);open.add(q)}
- let it=findRow(p);if(!it&&!$("hidden").checked){$("hidden").checked=true;it=findRow(p)}
- render();if(it){select(it.i);focusList()}}
+ chip.textContent="calculating size…";stats.delete(i.path);measure(i.path,"sel").then(r=>{if(r){paint(r);render();updateSelBar()}})}
 function openEditor(i,r){
  const c=$("content");c.className="full";editing={path:i.path,mtime:r.mtime,dirty:false};
  $("btnEdit").hidden=true;updateButtons();
@@ -258,7 +233,7 @@ $("btnDelete").onclick=async()=>{const ts=targets();if(!ts.length)return;const b
 $("filter").oninput=render;
 // ----- Undo (delete or move), for 10 seconds -----
 const UNDO_MS=10000;let lastAct=null;  // {kind:"delete",items:[{id,path}],at} or {kind:"move",moves:[{from,to}],at}
-function actionToast(msg,label,fn,ms=8000){const a=$("atoast");a.firstChild.textContent=msg;const b=a.lastChild;b.textContent=label;
+function actionToast(msg,label,fn,ms=8000){const a=$("atoast");a.firstChild.textContent=msg;const b=a.querySelector(".act");b.textContent=label;
  b.onclick=()=>{a.hidden=true;fn()};a.hidden=false;clearTimeout(a._h);a._h=setTimeout(()=>a.hidden=true,ms)}
 async function restoreId(id){const r=await post("/api/restore",{id});if(r.error){toast(r.error);return null}
  if(lastAct&&lastAct.kind==="delete")lastAct.items=lastAct.items.filter(x=>x.id!==id);updateBadge();invalidate(r.path);return r.path}
@@ -341,9 +316,11 @@ $("moveInput").onkeydown=e=>{if(!mv)return;e.stopPropagation();const n=mv.opts.l
  else if(e.key==="Escape"){e.preventDefault();closeMove()}};
 $("movepanel").addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();closeMove()}e.stopPropagation()});
 document.addEventListener("mousedown",e=>{if(mv&&!$("movepanel").contains(e.target)&&!$("btnMove").contains(e.target))closeMove()});
+$("atoast").querySelector(".x").onclick=()=>{$("atoast").hidden=true;focusList()};
 // ----- 🗑 Deleted from this app -----
 const fullDate=s=>{const d=new Date(s);return d.toLocaleDateString([], {weekday:"short",day:"numeric",month:"short",year:"numeric"})+", "+d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit",second:"2-digit"})};
-async function updateBadge(){const r=await api("/api/deleted",{});if(r.error)return;$("btnDeleted").querySelector(".badge").textContent=r.items.filter(x=>x.status==="trash").length||""}
+// the 🗑 badge counts deletions made since the list was last opened
+async function updateBadge(){const r=await api("/api/deleted",{});if(r.error)return;$("btnDeleted").querySelector(".badge").textContent=r.items.filter(x=>x.status==="trash"&&x.deleted>seen).length||""}
 // only what can still be restored: restored items, and ones no longer in the Trash, drop off the list
 async function openDeleted(focusIdx){const r=await api("/api/deleted",{});if(r.error)return toast(r.error);
  const L=$("dellist"),list=r.items.filter(x=>x.status==="trash");L.replaceChildren();
@@ -353,7 +330,8 @@ async function openDeleted(focusIdx){const r=await api("/api/deleted",{});if(r.e
   el("span",{className:"df",textContent:"from "+pretty(parentOf(x.orig)||SEP)}),el("span",{className:"dt",textContent:"🕒 Deleted "+fullDate(x.deleted)})])));
  const P=$("delpanel"),b=$("btnDeleted").getBoundingClientRect();P.style.left=Math.max(10,b.left)+"px";P.style.top=(b.bottom+6)+"px";P.hidden=false;
  const btns=[...L.querySelectorAll("button")];(btns[Math.min(focusIdx||0,btns.length-1)]||$("delClose")).focus();
- $("btnDeleted").querySelector(".badge").textContent=list.length||""}
+ const newest=r.items.reduce((m,x)=>x.deleted>m?x.deleted:m,seen);if(newest!==seen){seen=newest;post("/api/settings",{seen})}
+ $("btnDeleted").querySelector(".badge").textContent=""}
 function closeDeleted(){if($("delpanel").hidden)return;$("delpanel").hidden=true;focusList()}
 async function restoreFromPanel(x){const idx=[...$("dellist").querySelectorAll("button")].findIndex(b=>b.title==="Restore to "+x.orig);
  const p=await restoreId(x.id);if(!p)return;
@@ -375,7 +353,7 @@ function showThemeButton(){const dark=document.documentElement.dataset.theme!=="
  b.textContent=dark?"☀️":"🌙";b.title=dark?"Switch to light theme":"Switch to dark theme"}
 $("btnTheme").onclick=()=>{const t=document.documentElement.dataset.theme==="light"?"dark":"light";
  document.documentElement.dataset.theme=t;showThemeButton();post("/api/settings",{theme:t});focusList()};
-showThemeButton();showSort();
+showThemeButton();showSort();sortMenu(false);
 $("hidden").onchange=()=>{render();pump()};
 $("path").onkeydown=e=>{if(e.key==="Enter"){const v=$("path").value.trim();load(expand(v)).then(()=>$("path").blur())}
  if(e.key==="Escape"){$("path").value=pretty(cwd);$("path").blur()}};
@@ -409,7 +387,6 @@ document.addEventListener("keydown",e=>{if(["INPUT","VIDEO","AUDIO","TEXTAREA"].
   return}
  if(e.target.tagName==="BUTTON"&&(e.key==="Enter"||e.key===" "))return;
  if(plain&&k1==="m"){e.preventDefault();openMove();return}
- if(plain&&k1==="s"){e.preventDefault();cycleSort();return}
  if(e.key==="Escape"&&marked.size){e.preventDefault();clearMarks();return}
  const v=rows(),k=v.findIndex(r=>r.i.path===sel),cur=k>=0?v[k]:null;
  if((e.ctrlKey||e.metaKey)&&k1==="a"){e.preventDefault();v.forEach(r=>marked.set(r.i.path,r.i));marksChanged();return}

@@ -170,7 +170,12 @@ check("🗑 badge counts it", await ev(`document.querySelector("#btnDeleted .bad
 await key("z", 2, 900); check("Ctrl+Z within 10 s restores and selects it", disk("fb-test-del1.txt") && await selName() === "fb-test-del1.txt");
 check("badge cleared", await ev(`document.querySelector("#btnDeleted .badge").textContent`) === "");
 await key("Delete"); await key("Delete", 0, 900);
-await ev(`document.querySelector("#atoast button").click()`); await sleep(900); check("Undo button restores", disk("fb-test-del1.txt"));
+check("message has a close button", await ev(`!$("atoast").hidden&&!!$("atoast").querySelector(".x")`));
+await ev(`$("atoast").querySelector(".x").click()`); await sleep(200);
+check("× closes the message, Ctrl+Z still works", await ev(`$("atoast").hidden`) && await focus() === "list");
+await key("z", 2, 900); check("…and Undo restores", disk("fb-test-del1.txt"));
+await key("Delete"); await key("Delete", 0, 900);
+await ev(`document.querySelector("#atoast .act").click()`); await sleep(900); check("Undo button restores", disk("fb-test-del1.txt"));
 // two deletes in quick succession: a stale 3 s timer from the first must not cancel the second
 await click("fb-test-del2-x.txt"); await key("Delete", 0, 150); await key("Delete", 0, 700);
 await click("fb-test-del1.txt"); await key("Delete", 0, 150); await sleep(1700); await key("Delete", 0, 900);
@@ -181,6 +186,7 @@ check("Ctrl+Z after 10 s is refused with a hint", !disk("fb-test-del1.txt") && (
 S("Deleted items list");
 await ev(`$("btnDeleted").click()`); await sleep(800);
 check("🗑 opens list", await ev(`!$("delpanel").hidden`));
+check("opening the list clears the count", await ev(`document.querySelector("#btnDeleted .badge").textContent`) === "" && await ev(`document.querySelectorAll(".drow").length`) === 2);
 const first = await ev(`document.querySelector(".drow").innerText`);
 check("newest first, with date and time and folder", first.includes("fb-test-del1.txt") && /Deleted .*\d{4}.*\d:\d\d/.test(first) && first.includes("from "), first);
 check("only restorable items listed (restored ones are gone)", await ev(`document.querySelectorAll(".drow").length`) === 2 && await ev(`[...document.querySelectorAll(".drow")].every(r=>r.querySelector("button")?.textContent==="↩ Restore")`), await ev(`$("dellist").innerText`));
@@ -188,7 +194,11 @@ check("Restore button focused", await ev(`document.activeElement.textContent`) =
 await key("Enter", 0, 1200); check("Enter restores from list", disk("fb-test-del1.txt"));
 check("restored item drops off the list, next Restore focused", !(await ev(`$("dellist").innerText`)).includes("fb-test-del1.txt") && await ev(`document.querySelectorAll(".drow").length`) === 1 && await ev(`document.activeElement.textContent`) === "↩ Restore");
 await key("Enter", 0, 1200); check("empty list says there's nothing to restore", disk("fb-test-del2-x.txt") && (await ev(`$("dellist").innerText`)).includes("Nothing to restore") && await ev(`document.querySelector("#btnDeleted .badge").textContent`) === "");
-await key("Escape"); check("Esc closes list, focus back to list", await ev(`$("delpanel").hidden`) && await focus() === "list");
+await key("Escape");
+await cmd("Page.reload"); await sleep(1500);
+check("count stays cleared after reopening the app", await ev(`document.querySelector("#btnDeleted .badge").textContent`) === "");
+await ev(`$("btnDeleted").click()`); await sleep(600); await key("Escape");
+check("Esc closes list, focus back to list", await ev(`$("delpanel").hidden`) && await focus() === "list");
 await ev(`$("btnDeleted").click()`); await sleep(600);
 await ev(`document.getElementById("list").dispatchEvent(new MouseEvent("mousedown",{bubbles:true}))`); await sleep(200);
 check("click outside closes list", await ev(`$("delpanel").hidden`));
@@ -203,29 +213,28 @@ check("header shows date, time and how long ago", /2019.*\d:\d\d · \d+ years ag
 
 S("Sort");
 const files = async () => (await names()).filter(n => n.includes("."));
-await ev(`[...document.querySelectorAll("#sortbar button")].find(b=>b.dataset.k==="date").click()`); await sleep(400);
-check("Date: newest first, folders still on top", JSON.stringify((await names()).slice(0, 2)) === '["Alpha","Beta"]' && (await files()).at(-1) === "bin.dat" && (await ev(`document.querySelector("#sortbar .on").textContent`)) === "Date ↓", JSON.stringify(await names()));
-await ev(`[...document.querySelectorAll("#sortbar button")].find(b=>b.dataset.k==="date").click()`); await sleep(400);
-check("clicking Date again: oldest first", (await files())[0] === "bin.dat" && (await ev(`document.querySelector("#sortbar .on").textContent`)) === "Date ↑");
-await ev(`focusList()`); await key("s");
-check("S cycles to Size: largest first", (await files())[0] === "big.txt" && (await ev(`document.querySelector("#sortbar .on").textContent`)) === "Size ↓" && (await toastText()).includes("largest first"));
-await sleep(800);
-check("sorting by size measures the folders", await ev(`${row("Alpha")}.querySelector(".s").textContent`) !== "");
-await cmd("Page.reload"); await sleep(1500);
-check("sort order remembered after reopening", (await ev(`document.querySelector("#sortbar .on").textContent`)) === "Size ↓");
-await key("s"); check("S cycles back to Name A–Z", (await ev(`document.querySelector("#sortbar .on").textContent`)) === "Name ↑" && JSON.stringify((await names()).slice(0, 2)) === '["Alpha","Beta"]');
+const sortBtn = k => `[...document.querySelectorAll("#sortOpts button")].find(b=>b.dataset.k==="${k}")`;
+check("no sorting by default: folders, then A to Z; choices hidden", await ev(`$("sortOpts").hidden&&!$("sortOpen").hidden`) && (await files())[0] === "big.txt" && (await files()).at(-1) === "sound.wav", JSON.stringify(await files()));
+await ev(`focusList()`); await key("s"); check("S does nothing (sorting needs a click)", await ev(`$("sortOpts").hidden`));
+await ev(`$("sortOpen").click()`); await sleep(300);
+check("Sort ▾ shows Name / Date / Size and ✕", await ev(`!$("sortOpts").hidden&&$("sortOpen").hidden`) && JSON.stringify(await ev(`[...$("sortOpts").children].map(b=>b.textContent)`)) === '["Name","Date","Size","✕"]');
+await ev(`${sortBtn("date")}.click()`); await sleep(400);
+check("Date: newest first, folders still on top", JSON.stringify((await names()).slice(0, 2)) === '["Alpha","Beta"]' && (await files()).at(-1) === "bin.dat" && (await ev(`document.querySelector("#sortOpts .on").textContent`)) === "Date ↓", JSON.stringify(await names()));
+await ev(`${sortBtn("date")}.click()`); await sleep(400);
+check("clicking Date again: oldest first", (await files())[0] === "bin.dat" && (await ev(`document.querySelector("#sortOpts .on").textContent`)) === "Date ↑");
+await ev(`${sortBtn("size")}.click()`); await sleep(900);
+check("Size: largest first, folders measured and their sizes shown", (await files())[0] === "big.txt" && await ev(`${row("Alpha")}.querySelector(".s").textContent`) !== "");
+await ev(`$("sortClear").click()`); await sleep(400);
+check("✕ goes back to the usual order and hides the choices", await ev(`$("sortOpts").hidden&&!$("sortOpen").hidden&&sortKey===null`) && (await files()).at(-1) === "sound.wav" && await ev(`${row("Alpha")}.querySelector(".s").textContent`) === "");
+await ev(`$("sortOpen").click()`); await ev(`${sortBtn("size")}.click()`); await cmd("Page.reload"); await sleep(1500);
+check("not remembered: no sorting after reopening", await ev(`sortKey===null&&$("sortOpts").hidden`));
 
 S("Folder size");
 await ev(`stats.clear()`); await click("Alpha"); await sleep(800);
 const chip = await ev(`document.querySelector("#title .chip.sz").textContent`);
-check("folder header shows total size and file count", /^📁 \d+ B · 2 files$/.test(chip), chip);
-const pane = await ev(`$("content").textContent`);
-check("folder preview: size, files, folders cards", /Total size\d+ BFiles2Folders1/.test(pane), pane.slice(0, 200));
-check("folder preview: newest file and largest files", pane.includes("Newest file") && pane.includes("Largest files") && pane.includes("deep.txt") && pane.includes("in Inner"));
-check("folder row shows its size once measured", /\d+ B/.test(await ev(`${row("Alpha")}.querySelector(".s").textContent`)));
-await ev(`[...document.querySelectorAll(".big li")].find(li=>li.textContent.includes("deep.txt")).click()`); await sleep(900);
-check("clicking a listed file reveals it in the tree", await selName() === "deep.txt" && (await tree()).includes("▾Inner"), JSON.stringify(await tree()));
-await arrow("Alpha");
+check("folder header shows just its total size", /^\d+ B$/.test(chip), chip);
+check("no folder summary on the right", !(await ev(`$("content").textContent`)).includes("Largest") && (await content()).includes("expand it here"));
+check("folder row has no size (only while sorting by size)", await ev(`${row("Alpha")}.querySelector(".s").textContent`) === "");
 
 S("Select several");
 ["sel-a.txt", "sel-b.txt", "sel-c.txt"].forEach(f => fs.writeFileSync(`${FX}/${f}`, f + "\n"));

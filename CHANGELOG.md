@@ -3,6 +3,21 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-14 13:25:21 (+21:36:23) — Simpler: folder size only, sort tucked away, 🗑 count clears, close button on messages
+
+Request: Keep the app simple. Remove the folder summary; show only the size next to the name. Put sorting behind
+a button, off by default, with a way to clear it. Clear the 🗑 count once the list is opened. Add a close button to
+the "deleted" / "moved" messages.
+
+- Folders: the right side no longer shows the summary (counts, newest/oldest, largest files); the header shows just
+  the folder's total size next to its name ("calculating size…" while it's measured)
+- Sort: off by default (folders first, then A to Z). *Sort ▾* opens Name / Date / Size; click again to reverse;
+  ✕ closes it and goes back to the usual order. The S shortcut is gone, and the sort isn't remembered between runs.
+  Folder sizes appear in the list only while sorting by size
+- 🗑 count shows only deletions you haven't looked at yet; opening the list clears it (remembered between runs)
+- The Undo message ("Moved … to Trash", "Moved … to …") has a × close button; Ctrl+Z still works for 10 seconds
+- Tests: 22 path + 87 API + 136 UI + 7 window checks passing
+
 ## 2026-12-14 13:17:30 (+21:28:32) — 🗑 list shows only what can be restored
 
 Request: Don't show restored files in the 🗑 list; show only deleted files with the option to restore.
