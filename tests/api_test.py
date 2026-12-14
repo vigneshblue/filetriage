@@ -212,7 +212,7 @@ try:
     check("settings: when the 🗑 list was last seen is saved", post("/api/settings", {"seen": "2026-12-14T10:00:00"})[1].get("seen") == "2026-12-14T10:00:00")
     check("settings: sort is not saved (no sorting by default)", "sort" not in post("/api/settings", {"sort": "date"})[1])
     page = get("/", raw=True)[2].decode()
-    check("page gets saved settings (recent folders, seen)", '"seen": "2026-12-14T10:00:00"' in page and json.dumps(J("dest")) in page)
+    check("page gets saved settings (recent folders, seen)", '"seen": "2026-12-14T10:00:00"' in page and json.dumps(mod.settings_read()["recent"][0]) in page)
     post("/api/settings", {"seen": ""})
 
     # ---------- delete / log / restore ----------
