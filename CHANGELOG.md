@@ -3,6 +3,16 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-14 13:17:30 (+21:28:32) — 🗑 list shows only what can be restored
+
+Request: Don't show restored files in the 🗑 list; show only deleted files with the option to restore.
+
+- The 🗑 list now shows only items still in the Trash, each with its Restore button and deletion date and time
+- Restored items drop off the list straight away (the next Restore button gets the focus); items no longer in
+  the Trash (Trash emptied) are hidden too, since they can't be restored
+- Empty list: "Nothing to restore…"; the full history is still kept in deleted.json
+- Tests: 131 UI checks passing
+
 ## 2026-12-14 13:01:28 (+21:12:30) — Move to folder, folder sizes, dates with time, select several, sort
 
 Request: Everything stays free and open source (no Pro version). Add Move (no Copy), folder sizes, more prominent

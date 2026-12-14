@@ -344,17 +344,16 @@ document.addEventListener("mousedown",e=>{if(mv&&!$("movepanel").contains(e.targ
 // ----- 🗑 Deleted from this app -----
 const fullDate=s=>{const d=new Date(s);return d.toLocaleDateString([], {weekday:"short",day:"numeric",month:"short",year:"numeric"})+", "+d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit",second:"2-digit"})};
 async function updateBadge(){const r=await api("/api/deleted",{});if(r.error)return;$("btnDeleted").querySelector(".badge").textContent=r.items.filter(x=>x.status==="trash").length||""}
+// only what can still be restored: restored items, and ones no longer in the Trash, drop off the list
 async function openDeleted(focusIdx){const r=await api("/api/deleted",{});if(r.error)return toast(r.error);
- const L=$("dellist");L.replaceChildren();
- if(!r.items.length)L.append(el("div",{className:"empty",style:"margin:30px 0",textContent:"Nothing deleted from this app yet."}));
- r.items.forEach(x=>{const ok=x.status==="trash";
-  const act=ok?el("button",{className:"primary",textContent:"↩ Restore",title:"Restore to "+x.orig,onclick:()=>restoreFromPanel(x)})
-   :el("span",{className:"st",textContent:{restored:"Restored "+(x.restored?fullDate(x.restored):""),gone:"No longer in Trash",permanent:"Deleted permanently"}[x.status]});
-  L.append(el("div",{className:"drow"+(ok?"":" done"),title:x.orig},[el("span",{textContent:x.dir?"📁":"📄"}),el("span",{className:"dn",textContent:x.name}),act,
-   el("span",{className:"df",textContent:"from "+pretty(parentOf(x.orig)||SEP)}),el("span",{className:"dt",textContent:"🕒 Deleted "+fullDate(x.deleted)})]))});
+ const L=$("dellist"),list=r.items.filter(x=>x.status==="trash");L.replaceChildren();
+ if(!list.length)L.append(el("div",{className:"empty",style:"margin:30px 16px",textContent:"Nothing to restore. Files you delete here are listed until you restore them or empty the Trash."}));
+ list.forEach(x=>L.append(el("div",{className:"drow",title:x.orig},[el("span",{textContent:x.dir?"📁":"📄"}),el("span",{className:"dn",textContent:x.name}),
+  el("button",{className:"primary da",textContent:"↩ Restore",title:"Restore to "+x.orig,onclick:()=>restoreFromPanel(x)}),
+  el("span",{className:"df",textContent:"from "+pretty(parentOf(x.orig)||SEP)}),el("span",{className:"dt",textContent:"🕒 Deleted "+fullDate(x.deleted)})])));
  const P=$("delpanel"),b=$("btnDeleted").getBoundingClientRect();P.style.left=Math.max(10,b.left)+"px";P.style.top=(b.bottom+6)+"px";P.hidden=false;
  const btns=[...L.querySelectorAll("button")];(btns[Math.min(focusIdx||0,btns.length-1)]||$("delClose")).focus();
- $("btnDeleted").querySelector(".badge").textContent=r.items.filter(x=>x.status==="trash").length||""}
+ $("btnDeleted").querySelector(".badge").textContent=list.length||""}
 function closeDeleted(){if($("delpanel").hidden)return;$("delpanel").hidden=true;focusList()}
 async function restoreFromPanel(x){const idx=[...$("dellist").querySelectorAll("button")].findIndex(b=>b.title==="Restore to "+x.orig);
  const p=await restoreId(x.id);if(!p)return;

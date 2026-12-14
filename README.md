@@ -4,7 +4,7 @@
 
 You have a folder full of files you don't recognise: odd names, mixed types, years of leftovers. FileTriage lets you go through it with just the arrow keys. Each file previews instantly on the right, whether it's text, code, a web page, an image, a PDF, audio or video. You see when it was last changed and how big it is, decide whether it's needed, then rename it, move it to another folder or delete it on the spot and move on.
 
-Deleting is never scary. Everything goes to your system Trash or Recycle Bin. **Undo** (or Ctrl+Z) brings it back within 10 seconds (a Move can be undone the same way), and the 🗑 list shows everything you've deleted, with date and time, so you can restore it later.
+Deleting is never scary. Everything goes to your system Trash or Recycle Bin. **Undo** (or Ctrl+Z) brings it back within 10 seconds (a Move can be undone the same way), and the 🗑 list shows what you've deleted that is still in the Trash, with date and time, so you can restore it later.
 
 Free and open source (MIT). Runs entirely on your computer. Nothing is uploaded anywhere.
 
@@ -20,7 +20,7 @@ Free and open source (MIT). Runs entirely on your computer. Nothing is uploaded 
 - **Keyboard first:** move, preview, expand folders, rename, move, delete and undo without touching the mouse
 - **Folder tree:** expand folders in place (▸ / →) or open them (double-click / Enter)
 - **Rename** in place, and **edit** text files (Ctrl+S). Saving is safe: it won't overwrite changes made by another program, and it keeps line endings and permissions
-- **Safe delete:** to the system Trash / Recycle Bin, never permanently. Undo for 10 seconds, then restore from the 🗑 list
+- **Safe delete:** to the system Trash / Recycle Bin, never permanently. Undo for 10 seconds, then restore from the 🗑 list (it lists what is still in the Trash)
 - **Filter** by name and **show/hide hidden files**
 - **Dark theme** by default, with a ☀️ / 🌙 switch to light (remembered)
 - Works on **Linux, Windows and macOS**, in its own app window
