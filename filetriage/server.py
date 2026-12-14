@@ -12,7 +12,8 @@ from filetriage import trash as trashbin
 HOME = os.path.expanduser("~")
 START = HOME  # folder shown first; set by start()
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
-UI_TYPES = {".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+UI_TYPES = {".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+            ".svg": "image/svg+xml", ".png": "image/png"}
 TOKEN = secrets.token_urlsafe(24)
 MAX_TEXT = 2 * 1024 * 1024  # 2 MB preview limit
 for _ext, _type in {".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mkv": "video/x-matroska",

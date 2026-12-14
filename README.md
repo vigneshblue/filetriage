@@ -19,7 +19,7 @@ Free and open source (MIT). Runs entirely on your computer. Nothing is uploaded 
 - **Sort** when you need it: click *Sort ▾*, then Name, Date or Size (click again to reverse). ✕ goes back to the usual order (folders first, then A to Z). With the selection inside an expanded folder, only that folder is sorted. Sorting by date shows each item's time, sorting by size its size
 - **Collapse all** expanded folders with one click
 - **Select several** items (Space, Shift+↑/↓, Ctrl+click, Shift+click, Ctrl+A) and delete or move them together, with the total size shown. One Undo puts them all back
-- **Move to another folder:** recent destinations, folders here, or type any path (Tab completes); create a new folder on the way. Never overwrites: if a name is taken, choose Skip or Keep both. Works across drives
+- **Move:** recent destinations, folders here, or type any path (Tab completes); create a new folder on the way. Never overwrites: if a name is taken, choose Skip or Keep both. Works across drives
 - **Keyboard first:** move, preview, expand folders, rename, move, delete and undo without touching the mouse
 - **Folder tree:** expand folders in place (▸ / →) or open them (double-click / Enter); *Collapse all* closes them again
 - **Rename** in place, and **edit** text files (Ctrl+S). Saving is safe: it won't overwrite changes made by another program, and it keeps line endings and permissions

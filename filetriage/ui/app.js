@@ -4,7 +4,7 @@ const T=FT.token,START=FT.start,HOME=FT.home,SET=FT.settings||{};
 let cwd="",items=[],sel=null,anchor=null;const kids=new Map(),open=new Set();
 const marked=new Map();  // selected (ticked) items: path -> item; Delete and Move act on these
 const stats=new Map(),inflight=new Map();  // folder sizes/summaries: path -> result (from /api/dirstats)
-let sortKey=null,sortDesc=false,sortScope=null,recent=SET.recent||[],seen=SET.seen||"";  // no sorting until asked for
+let sortKey=null,sortDesc=false,sortScope=null,recent=SET.recent||[];  // no sorting until asked for
 const $=id=>document.getElementById(id);
 const api=(path,params)=>fetch(path+"?"+new URLSearchParams({t:T,...params})).then(r=>r.json());
 const post=(path,body)=>fetch(path,{method:"POST",headers:{"X-Token":T,"Content-Type":"application/json"},body:JSON.stringify(body)}).then(r=>r.json());
@@ -109,7 +109,7 @@ function updateSelBar(){const b=$("selbar");if(!marked.size){b.hidden=true;retur
  b.firstChild.textContent="☑ "+ts.length+" selected · "+fmt(size)+(waiting?" + measuring "+plural(waiting,"folder")+"…":"");b.hidden=false}
 function updateButtons(){const n=targets().length,ed=!!editing,many=marked.size>0&&n>1,b=$("btnDelete");
  $("btnRename").disabled=ed||!sel||sel===UP;$("btnMove").disabled=b.disabled=ed||!n;
- $("btnMove").textContent=many?"Move "+n+"…":"Move…";if(!b.dataset.confirm)b.textContent=many?"Delete "+n:"Delete"}
+ $("btnMove").textContent=many?"Move "+n:"Move";if(!b.dataset.confirm)b.textContent=many?"Delete "+n:"Delete"}
 $("selClear").onclick=()=>{clearMarks();focusList()};
 // ----- folder sizes: measured in the background by the server; a newer request in the same slot cancels the older -----
 async function measure(p,slot){if(stats.has(p))return stats.get(p);
@@ -232,7 +232,7 @@ $("btnDelete").onclick=async()=>{const ts=targets();if(!ts.length)return;const b
   b._t=setTimeout(()=>{b.dataset.confirm="";updateButtons()},3000);return}
  b.dataset.confirm="";const idx=firstIndex(ts),done=[],errs=[];
  for(const p of ts){const r=await post("/api/delete",{p});r.error?errs.push(baseName(p)+": "+r.error):done.push({id:r.id,path:p})}
- updateBadge();forget(done.map(d=>d.path));updateButtons();
+ forget(done.map(d=>d.path));updateButtons();
  if(done.length){lastAct={kind:"delete",items:done,at:Date.now()};
   actionToast("Moved "+(done.length>1?done.length+" items":"\""+baseName(done[0].path)+"\"")+" to Trash"+(errs.length?" · "+errs.length+" failed":""),"Undo  (Ctrl+Z)",()=>undo(),UNDO_MS)}
  if(errs.length)toast(errs.length>1?errs.length+" items couldn't be deleted. "+errs[0]:errs[0]);
@@ -243,12 +243,12 @@ const UNDO_MS=10000;let lastAct=null;  // {kind:"delete",items:[{id,path}],at} o
 function actionToast(msg,label,fn,ms=8000){const a=$("atoast");a.firstChild.textContent=msg;const b=a.querySelector(".act");b.textContent=label;
  b.onclick=()=>{a.hidden=true;fn()};a.hidden=false;clearTimeout(a._h);a._h=setTimeout(()=>a.hidden=true,ms)}
 async function restoreId(id){const r=await post("/api/restore",{id});if(r.error){toast(r.error);return null}
- if(lastAct&&lastAct.kind==="delete")lastAct.items=lastAct.items.filter(x=>x.id!==id);updateBadge();invalidate(r.path);return r.path}
+ if(lastAct&&lastAct.kind==="delete")lastAct.items=lastAct.items.filter(x=>x.id!==id);invalidate(r.path);return r.path}
 async function showPath(p){await load(parentOf(p));const it=findRow(p);if(it)select(it.i);focusList()}
 async function undo(){const u=lastAct;
  if(!u||Date.now()-u.at>UNDO_MS){lastAct=null;return toast("Undo is only available for 10 seconds"+(u&&u.kind==="move"?"":" — use 🗑 next to the filter to restore older deletions"))}
  lastAct=null;$("atoast").hidden=true;let back=[],errs=[];
- if(u.kind==="delete"){for(const x of u.items){const r=await post("/api/restore",{id:x.id});r.error?errs.push(r.error):back.push(r.path)}updateBadge()}
+ if(u.kind==="delete"){for(const x of u.items){const r=await post("/api/restore",{id:x.id});r.error?errs.push(r.error):back.push(r.path)}}
  else{const r=await post("/api/unmove",{moves:u.moves});if(r.error)errs.push(r.error);else{back=r.restored;errs=r.errors}}
  back.forEach(invalidate);if(u.kind==="move")u.moves.forEach(m=>invalidate(m.to));
  if(errs.length)toast((back.length?"Undone, except: ":"Couldn't undo: ")+errs[0]);
@@ -326,8 +326,6 @@ document.addEventListener("mousedown",e=>{if(mv&&!$("movepanel").contains(e.targ
 $("atoast").querySelector(".x").onclick=()=>{$("atoast").hidden=true;focusList()};
 // ----- 🗑 Deleted from this app -----
 const fullDate=s=>{const d=new Date(s);return d.toLocaleDateString([], {weekday:"short",day:"numeric",month:"short",year:"numeric"})+", "+d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit",second:"2-digit"})};
-// the 🗑 badge counts deletions made since the list was last opened
-async function updateBadge(){const r=await api("/api/deleted",{});if(r.error)return;$("btnDeleted").querySelector(".badge").textContent=r.items.filter(x=>x.status==="trash"&&x.deleted>seen).length||""}
 // only what can still be restored: restored items, and ones no longer in the Trash, drop off the list
 async function openDeleted(focusIdx){const r=await api("/api/deleted",{});if(r.error)return toast(r.error);
  const L=$("dellist"),list=r.items.filter(x=>x.status==="trash");L.replaceChildren();
@@ -337,8 +335,7 @@ async function openDeleted(focusIdx){const r=await api("/api/deleted",{});if(r.e
   el("span",{className:"df",textContent:"from "+pretty(parentOf(x.orig)||SEP)}),el("span",{className:"dt",textContent:"🕒 Deleted "+fullDate(x.deleted)})])));
  const P=$("delpanel"),b=$("btnDeleted").getBoundingClientRect();P.style.left=Math.max(10,b.left)+"px";P.style.top=(b.bottom+6)+"px";P.hidden=false;
  const btns=[...L.querySelectorAll("button")];(btns[Math.min(focusIdx||0,btns.length-1)]||$("delClose")).focus();
- const newest=r.items.reduce((m,x)=>x.deleted>m?x.deleted:m,seen);if(newest!==seen){seen=newest;post("/api/settings",{seen})}
- $("btnDeleted").querySelector(".badge").textContent=""}
+}
 function closeDeleted(){if($("delpanel").hidden)return;$("delpanel").hidden=true;focusList()}
 async function restoreFromPanel(x){const idx=[...$("dellist").querySelectorAll("button")].findIndex(b=>b.title==="Restore to "+x.orig);
  const p=await restoreId(x.id);if(!p)return;
@@ -419,4 +416,4 @@ document.addEventListener("keydown",e=>{if(["INPUT","VIDEO","AUDIO","TEXTAREA"].
   else{const p=findRow(parentOf(cur.i.path));if(p)select(p.i)}}  // otherwise: jump to its folder
  if(e.key==="Enter"){e.preventDefault();cur.i.dir?load(cur.i.path).then(focusList):focusPreview()}
  if(e.key==="F2")$("btnRename").click()});
-load(START).then(focusList);updateBadge();
+load(START).then(focusList);

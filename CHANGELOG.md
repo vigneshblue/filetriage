@@ -3,6 +3,27 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-14 — App icon
+
+Request: Make an app icon and use it.
+
+- New icon: blue folder with a check mark on a dark rounded square (`packaging/icon.svg`, plus `icon.png`, `icon.ico`, `icon.icns`)
+- Used for the Windows .exe, the macOS app (the build recipe also now sets it on the .app), the Linux window, the app's browser tab and the website (logo, tab icon, phone home-screen icon)
+
+## 2026-12-14 — Website images fixed
+
+Request: Website app images looked squashed; use the right quality and size, and show the newer UI.
+
+- Cause: images had a fixed height with a shrinking width, so they were squeezed; they now keep their proportions
+- All five screenshots retaken at 2x (2400×1400, high-quality WebP) showing "Move" and no 🗑 count; social preview image updated
+
+## 2026-12-14 — "Move" label, no count bubble on 🗑
+
+Request: Rename "Move to another folder" to "Move"; remove the number bubble on the trash icon.
+
+- Button reads "Move" (or "Move 3" with several selected); README and website say "Move"
+- The 🗑 button no longer shows a count; the list itself is unchanged
+
 ## 2026-12-14 — Website and stable download links
 
 Request: Add a website with downloads, published through GitHub Pages.

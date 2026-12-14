@@ -165,9 +165,7 @@ await key("Delete"); check("Delete key asks to confirm", (await ev(`$("btnDelete
 await key("Delete", 0, 900); check("second Delete moves it to Trash", !disk("fb-test-del1.txt"));
 check("next file selected, arrows still work", await selName() === before[before.indexOf("fb-test-del1.txt") + 1] && await focus() === "list");
 check("Undo message shown", await ev(`!$("atoast").hidden&&$("atoast").innerText.includes("Undo")`));
-check("🗑 badge counts it", await ev(`document.querySelector("#btnDeleted .badge").textContent`) === "1");
 await key("z", 2, 900); check("Ctrl+Z within 10 s restores and selects it", disk("fb-test-del1.txt") && await selName() === "fb-test-del1.txt");
-check("badge cleared", await ev(`document.querySelector("#btnDeleted .badge").textContent`) === "");
 await key("Delete"); await key("Delete", 0, 900);
 check("message has a close button", await ev(`!$("atoast").hidden&&!!$("atoast").querySelector(".x")`));
 await ev(`$("atoast").querySelector(".x").click()`); await sleep(200);
@@ -185,17 +183,16 @@ check("Ctrl+Z after 10 s is refused with a hint", !disk("fb-test-del1.txt") && (
 S("Deleted items list");
 await ev(`$("btnDeleted").click()`); await sleep(800);
 check("🗑 opens list", await ev(`!$("delpanel").hidden`));
-check("opening the list clears the count", await ev(`document.querySelector("#btnDeleted .badge").textContent`) === "" && await ev(`document.querySelectorAll(".drow").length`) === 2);
+check("opening the list shows what can be restored", await ev(`document.querySelectorAll(".drow").length`) === 2);
 const first = await ev(`document.querySelector(".drow").innerText`);
 check("newest first, with date and time and folder", first.includes("fb-test-del1.txt") && /Deleted .*\d{4}.*\d:\d\d/.test(first) && first.includes("from "), first);
 check("only restorable items listed (restored ones are gone)", await ev(`document.querySelectorAll(".drow").length`) === 2 && await ev(`[...document.querySelectorAll(".drow")].every(r=>r.querySelector("button")?.textContent==="↩ Restore")`), await ev(`$("dellist").innerText`));
 check("Restore button focused", await ev(`document.activeElement.textContent`) === "↩ Restore");
 await key("Enter", 0, 1200); check("Enter restores from list", disk("fb-test-del1.txt"));
 check("restored item drops off the list, next Restore focused", !(await ev(`$("dellist").innerText`)).includes("fb-test-del1.txt") && await ev(`document.querySelectorAll(".drow").length`) === 1 && await ev(`document.activeElement.textContent`) === "↩ Restore");
-await key("Enter", 0, 1200); check("empty list says there's nothing to restore", disk("fb-test-del2-x.txt") && (await ev(`$("dellist").innerText`)).includes("Nothing to restore") && await ev(`document.querySelector("#btnDeleted .badge").textContent`) === "");
+await key("Enter", 0, 1200); check("empty list says there's nothing to restore", disk("fb-test-del2-x.txt") && (await ev(`$("dellist").innerText`)).includes("Nothing to restore"));
 await key("Escape");
 await cmd("Page.reload"); await sleep(1500);
-check("count stays cleared after reopening the app", await ev(`document.querySelector("#btnDeleted .badge").textContent`) === "");
 await ev(`$("btnDeleted").click()`); await sleep(600); await key("Escape");
 check("Esc closes list, focus back to list", await ev(`$("delpanel").hidden`) && await focus() === "list");
 await ev(`$("btnDeleted").click()`); await sleep(600);
@@ -265,7 +262,7 @@ check("Space ticks the file and moves down", await ev(`marked.size`) === 1 && aw
 await key("ArrowDown", 8);
 check("Shift+↓ ticks the next one too", await ev(`marked.size`) === 3 && await selName() === "sel-c.txt");
 check("selection bar shows count and total size", /3 selected · 30 B/.test(await ev(`$("selbar").textContent`)), await ev(`$("selbar").textContent`));
-check("buttons say how many", await ev(`$("btnDelete").textContent`) === "Delete 3" && await ev(`$("btnMove").textContent`) === "Move 3…");
+check("buttons say how many", await ev(`$("btnDelete").textContent`) === "Delete 3" && await ev(`$("btnMove").textContent`) === "Move 3");
 await key("Escape"); check("Esc clears the ticks", await ev(`marked.size`) === 0 && await ev(`$("selbar").hidden`) && await ev(`$("btnDelete").textContent`) === "Delete");
 await ev(`${row("sel-a.txt")}.dispatchEvent(new MouseEvent("click",{bubbles:true,ctrlKey:true}))`); await sleep(300);
 await ev(`${row("sel-c.txt")}.dispatchEvent(new MouseEvent("click",{bubbles:true,ctrlKey:true}))`); await sleep(300);

@@ -9,10 +9,10 @@ a = Analysis([os.path.join(ROOT, "packaging", "launch.py")], pathex=[ROOT],
              # Linux: use the desktop's own GTK icons/themes/translations instead of bundling ~260 MB of them
              hooksconfig={"gi": {"icons": [], "themes": [], "languages": []}})
 pyz = PYZ(a.pure)
+ICON = os.path.join(ROOT, "packaging", "icon.ico" if sys.platform == "win32" else "icon.icns")  # made from icon.svg
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="FileTriage", console=False,
-          icon=os.path.join(ROOT, "packaging", "icon.ico" if sys.platform == "win32" else "icon.icns")
-          if os.path.exists(os.path.join(ROOT, "packaging", "icon.ico")) else None)
+          icon=ICON if os.path.exists(ICON) else None)
 coll = COLLECT(exe, a.binaries, a.datas, name="FileTriage")
 if sys.platform == "darwin":
-    app = BUNDLE(coll, name="FileTriage.app", bundle_identifier="io.github.filetriage",
+    app = BUNDLE(coll, name="FileTriage.app", icon=ICON if os.path.exists(ICON) else None, bundle_identifier="io.github.filetriage",
                  info_plist={"NSHighResolutionCapable": True, "CFBundleShortVersionString": "0.1.0"})
