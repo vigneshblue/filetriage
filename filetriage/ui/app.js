@@ -8,21 +8,18 @@ let sortKey=null,sortDesc=false,sortScope=null,recent=SET.recent||[],seen=SET.se
 const $=id=>document.getElementById(id);
 const api=(path,params)=>fetch(path+"?"+new URLSearchParams({t:T,...params})).then(r=>r.json());
 const post=(path,body)=>fetch(path,{method:"POST",headers:{"X-Token":T,"Content-Type":"application/json"},body:JSON.stringify(body)}).then(r=>r.json());
-const {SEP,DRIVES,isRoot,joinP,parentOf,baseName,isInside,pretty,expand,ancestors}=makePaths(FT.sep,FT.win,FT.home);  // see paths.js
+const {SEP,DRIVES,isRoot,joinP,parentOf,baseName,isInside,pretty,expand}=makePaths(FT.sep,FT.win,FT.home);  // see paths.js
 // ----- dates, sizes -----
 const hm=d=>d.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
 const fmtDate=t=>{const d=new Date(t*1000),now=new Date(),same=d.toDateString()===now.toDateString();
  return same?"Today, "+hm(d):d.toLocaleDateString([], {day:"numeric",month:"short",year:"numeric"})+", "+hm(d)};
-// list rows: date and time, as short as it can be while staying clear
+// list rows: just the date (the time shows in the extra column while sorting by date)
 const rowDate=t=>{if(!t)return "";const d=new Date(t*1000),now=new Date(),y=new Date(now);y.setDate(now.getDate()-1);
- if(d.toDateString()===now.toDateString())return "Today, "+hm(d);
- if(d.toDateString()===y.toDateString())return "Yesterday, "+hm(d);
- return d.toLocaleDateString([], d.getFullYear()===now.getFullYear()?{day:"numeric",month:"short"}:{day:"numeric",month:"short",year:"numeric"})+", "+hm(d)};
-const DAY=86400000;
-// colour by age: today / last 7 days / last 12 months / older
-const age=t=>{const d=new Date(t*1000),now=new Date();
- return d.toDateString()===now.toDateString()?"today":now-d<7*DAY?"week":now-d<365*DAY?"year":"old"};
-const AGE_LABEL={today:"Changed today",week:"Changed in the last 7 days",year:"Changed in the last 12 months",old:"Not changed for over a year"};
+ if(d.toDateString()===now.toDateString())return "Today";
+ if(d.toDateString()===y.toDateString())return "Yesterday";
+ return d.toLocaleDateString([], d.getFullYear()===now.getFullYear()?{day:"numeric",month:"short"}:{day:"numeric",month:"short",year:"numeric"})};
+// only today's changes get a colour; everything else stays plain
+const isToday=t=>new Date(t*1000).toDateString()===new Date().toDateString();
 function ago(t){const s=(Date.now()-t*1000)/1000;if(s<60)return "just now";
  let u=[60,"minute"];for(const x of [[60,"minute"],[3600,"hour"],[86400,"day"],[604800,"week"],[2629800,"month"],[31557600,"year"]])if(s>=x[0])u=x;
  const n=Math.floor(s/u[0]);return u[1]==="day"&&n===1?"yesterday":n+" "+u[1]+(n>1?"s":"")+" ago"}
@@ -31,9 +28,8 @@ const num=n=>n.toLocaleString();
 const plural=(n,w)=>num(n)+" "+w+(n===1?"":"s");
 function toast(m){const t=$("toast");t.textContent=m;t.style.opacity=1;clearTimeout(t._h);t._h=setTimeout(()=>t.style.opacity=0,2200)}
 function el(tag,props={},kids=[]){const e=Object.assign(document.createElement(tag),props);kids.forEach(k=>k!=null&&k!==false&&e.append(k));return e}
-function crumbs(){const c=$("crumbs");c.replaceChildren();
- ancestors(cwd).forEach(([label,p],i)=>{if(i)c.append(" › ");c.append(el("a",{textContent:label,title:p,onclick:()=>load(p)}))});
- c.title=cwd;$("path").value=pretty(cwd);document.title=baseName(cwd)+" — FileTriage"}
+// the folder's location is shown once, in the path box
+function crumbs(){$("path").value=pretty(cwd);$("path").title=cwd;document.title=baseName(cwd)+" — FileTriage"}
 async function fetchDir(p){const r=await api("/api/list",{p});if(r.error)return r;r.items.forEach(i=>i.path=joinP(r.path,i.name));return r}
 // open a folder as the new top-level view (double-click / Enter / path box / Home)
 async function load(p,keep){if(editing&&!keep){if(busy())return;closeEditor(true)}
@@ -81,7 +77,7 @@ function rows(){const f=$("filter").value.toLowerCase(),h=$("hidden").checked,ou
   if(f&&!i.name.toLowerCase().includes(f)&&child===0)out.length=start}};  // keep a folder if a child matches
  walk(items,0,cwd);return out}
 const findRow=p=>rows().find(r=>r.i.path===p);
-function render(){const ul=$("list"),sizes=sortKey==="size";ul.replaceChildren();$("btnCollapse").hidden=!open.size;
+function render(){const ul=$("list");ul.replaceChildren();$("btnCollapse").hidden=!open.size;
  if(parentOf(cwd)!==null){const up=el("li",{className:sel===UP?"sel":"",title:"Parent folder: "+pretty(parentOf(cwd)),onclick:()=>goUp()},[el("span",{className:"tw"}),el("span",{className:"ic",textContent:"⬆"}),el("span",{className:"n",textContent:".."})]);
   if(sel===UP)requestAnimationFrame(()=>up.scrollIntoView({block:"nearest"}));ul.append(up)}
  rows().forEach(({i,depth})=>{const isOpen=open.has(i.path),m=marked.has(i.path),st=i.dir&&stats.get(i.path);
@@ -91,8 +87,8 @@ function render(){const ul=$("list"),sizes=sortKey==="size";ul.replaceChildren()
   const li=el("li",{className:(sel===i.path?"sel":"")+(m?" mark":""),style:"padding-left:"+(6+depth*18)+"px",title:i.path},[tw,
    el("span",{className:"ic",textContent:m?"☑":i.dir?(isOpen?"📂":"📁"):"📄",title:m?"Selected (Space to untick)":""}),
    el("span",{className:"n",textContent:i.name}),
-   el("span",{className:"d"+(i.mtime?" "+age(i.mtime):""),textContent:rowDate(i.mtime),title:i.mtime?fmtDate(i.mtime)+" · "+ago(i.mtime)+"\n"+AGE_LABEL[age(i.mtime)]:""}),
-   sizes&&el("span",{className:"s",textContent:i.dir?(st&&!st.error?fmt(st.size):""):fmt(i.size)})]);  // sizes only while sorting by size
+   el("span",{className:"d"+(i.mtime&&isToday(i.mtime)?" today":""),textContent:rowDate(i.mtime),title:i.mtime?fmtDate(i.mtime)+" · "+ago(i.mtime):""}),
+   el("span",{className:"s",textContent:extra(i,st)})]);
   li.onclick=e=>{if(e.ctrlKey||e.metaKey){toggleMark(i);select(i,true);focusList();return}
    if(e.shiftKey&&anchor){markRange(anchor,i.path);select(i,true);focusList();return}
    select(i);focusList()};
@@ -163,7 +159,9 @@ async function showPdf(c,url,path){
   for(let n=1;n<=doc.numPages;n++){const cv=el("canvas",{className:"pdfpage"});cv.dataset.n=n;
    cv.style.width=width+"px";cv.style.height=Math.round(vp1.height*scale)+"px";pages.append(cv);n===1?draw(1,cv):io.observe(cv)}
  }catch(e){if(sel===path)c.replaceChildren(el("div",{className:"empty",textContent:"Couldn't open this PDF"+(e&&e.name==="PasswordException"?" (it's password-protected).":".")}))}}
-const dateChip=t=>el("span",{className:"chip date "+age(t),title:"Last modified · "+AGE_LABEL[age(t)],textContent:"🕒 "+fmtDate(t)+" · "+ago(t)});
+// the column after the date: size while sorting by size, time while sorting by date, otherwise empty
+const extra=(i,st)=>sortKey==="size"?(i.dir?(st&&!st.error?fmt(st.size):""):fmt(i.size)):sortKey==="date"&&i.mtime?hm(new Date(i.mtime*1000)):"";
+const dateChip=t=>el("span",{className:"chip date"+(isToday(t)?" today":""),title:"Last modified",textContent:"🕒 "+fmtDate(t)+" · "+ago(t)});
 async function select(i,keepAnchor){if(editing){if(busy())return;closeEditor(true)}closePdf();sel=i.path;if(!keepAnchor)anchor=i.path;overFrame=false;$("btnEdit").hidden=true;render();const t=$("title");t.className="";
  t.replaceChildren(el("span",{className:"fname",textContent:i.name,title:i.path}),i.mtime?dateChip(i.mtime):null,el("span",{className:"chip sz",textContent:i.dir?"…":fmt(i.size)}));
  updateButtons();const c=$("content");

@@ -3,6 +3,22 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-14 15:09:49 (+23:20:51) — Plainer dates, time/size column, clearer light-mode selection, path shown once
+
+Request: Only today's dates in colour; all others plain grey. Hide the time in the list, but show it when sorting
+by date, in the same column that shows sizes when sorting by size. Make the light-mode selection colours easier to
+see. Show the folder location only once at the top.
+
+- List dates show the date only ("Today", "Yesterday", "12 Dec", "5 Mar 2023"); today's in green, everything else grey.
+  The header chip is plain too, green only for today
+- The column after the date is always there: empty normally, the time while sorting by date, the size while sorting
+  by size
+- Light mode: stronger blue for the selected row (and a visible grey when the list isn't focused), slightly stronger
+  green for ticked rows
+- The top shows the location once, in the path box (starting with ~ inside your home folder); the second
+  "home › user › …" path is gone
+- Tests: 22 path + 87 API + 144 UI + 7 window checks passing
+
 ## 2026-12-14 13:38:21 (+21:49:24) — Collapse all; sort only inside the expanded folder; size column only when sorting by size
 
 Request: Add a way to collapse all expanded folders. When the selection is inside an expanded folder, sort only
