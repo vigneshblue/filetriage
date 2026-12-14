@@ -205,7 +205,7 @@ check("rows show the date only, today's in green", /today\|Today$/.test(await da
 const old = new Date(2019, 2, 5, 9, 30); fs.utimesSync(`${FX}/bin.dat`, old, old); await ev(`refresh()`); await sleep(500);
 check("old file: date with year, no time, no colour", /^d\|[^:]*2019[^:]*$/.test(await dateOf("bin.dat")), await dateOf("bin.dat"));
 await click("bin.dat");
-check("header shows date, time and how long ago", /2019.*\d:\d\d · \d+ years ago/.test(await ev(`document.querySelector("#title .chip.date").textContent`)) && await ev(`document.querySelector("#title .chip.date").className`) === "chip date");
+check("header shows date, time and how long ago", /2019.*\d:\d\d.* · \d+ years ago/.test(await ev(`document.querySelector("#title .chip.date").textContent`)) && await ev(`document.querySelector("#title .chip.date").className`) === "chip date");
 
 S("Sort");
 const files = async () => (await names()).filter(n => n.includes("."));

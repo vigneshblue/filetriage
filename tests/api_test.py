@@ -3,12 +3,17 @@ Usage: api_test.py PROJECT_ROOT FIXTURE STATE_DIR PORT   (normally run via tests
 import json, os, re, subprocess, sys, time, urllib.request, urllib.error
 from urllib.parse import urlencode
 
+try: sys.stdout.reconfigure(encoding="utf-8")  # check names contain emoji; Windows consoles default to cp1252
+except Exception: pass
 ROOT, FX, STATE, PORT = sys.argv[1:5]
 os.environ["FILETRIAGE_STATE_DIR"] = STATE  # the server module imported below must use the test state, never yours
 sys.path.insert(0, ROOT)
 results = []
 WIN = os.name == "nt"
 HAS_LINK = os.path.islink(os.path.join(FX, "link.txt"))  # Windows may not allow symlinks
+
+
+same = lambda a, b: os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))  # Windows temp dirs have short/long spellings
 
 
 def check(name, cond, detail=""):
@@ -133,13 +138,13 @@ try:
     m1, m2 = mk("mv/one.txt", "one"), mk("mv/two.txt", "two")
     mk("mv/sub/inner.txt"); os.makedirs(J("dest"))
     code, r = post("/api/mkdir", {"p": FX, "name": "dest2"})
-    check("mkdir: creates a folder", r.get("ok") and os.path.isdir(J("dest2")) and r["path"] == J("dest2"))
+    check("mkdir: creates a folder", r.get("ok") and os.path.isdir(J("dest2")) and same(r["path"], J("dest2")))
     check("mkdir: refuses existing name", "exists" in post("/api/mkdir", {"p": FX, "name": "dest2"})[1].get("error", ""))
     check("mkdir: refuses invalid name", "Invalid" in post("/api/mkdir", {"p": FX, "name": "a/b"})[1].get("error", ""))
     code, r = post("/api/move", {"paths": [m1, m2, J("mv", "sub")], "dest": J("dest")})
     check("move: files and a folder moved", r.get("ok") and len(r["moved"]) == 3 and os.path.exists(J("dest", "one.txt"))
           and os.path.exists(J("dest", "sub", "inner.txt")) and not os.path.exists(m1), r)
-    check("move: destination remembered as recent", get("/api/list", p=FX) and mod.settings_read()["recent"][0] == J("dest"))
+    check("move: destination remembered as recent", get("/api/list", p=FX) and same(mod.settings_read()["recent"][0], J("dest")))
     moves = r["moved"]
     code, r = post("/api/unmove", {"moves": moves})
     check("undo move: everything back in place", r.get("ok") and len(r["restored"]) == 3 and open(m1).read() == "one"
