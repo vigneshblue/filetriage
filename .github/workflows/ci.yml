@@ -43,7 +43,9 @@ jobs:
 
   build:
     name: Build (${{ matrix.name }})
-    if: startsWith(github.ref, 'refs/tags/v')
+    # These tests already ran on the commit when it was pushed to main. A tag is released unless a test actually failed:
+    # GitHub's macOS runners are sometimes unavailable (the job is cancelled), and that must not block the other builds.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.ui.result == 'success' && needs.test.result != 'failure' }}
     needs: [test, ui]
     permissions:
       contents: write
@@ -122,6 +124,7 @@ jobs:
   apt:
     name: Update the apt repository
     needs: [build]
+    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
     runs-on: ubuntu-latest
     permissions:
       actions: write
