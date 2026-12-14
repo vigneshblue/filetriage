@@ -3,6 +3,12 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
+## 2026-12-14 — Demo video
+
+Request: Make a demo video and put it on the website.
+
+- 72-second narrated demo with captions and key hints (`site/demo.mp4`, 1080p, 3.6 MB), shown in a "See it in action" section on the website
+
 ## 2026-12-14 — .deb package and apt repository (version 0.1.1)
 
 Request: Release it to apt.
