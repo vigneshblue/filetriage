@@ -3,7 +3,7 @@
 Every change to the file browser, newest first.
 Times are IST (+05:30). Elapsed time is measured from the first request (2026-12-13 15:48:58).
 
-## 2026-12-14 — .deb package and apt repository
+## 2026-12-14 — .deb package and apt repository (version 0.1.1)
 
 Request: Release it to apt.
 
